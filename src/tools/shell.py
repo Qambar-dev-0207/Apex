@@ -39,8 +39,12 @@ class ShellAgent:
     def _hard_denied(command: str) -> bool:
         return any(p.search(command) for p in _HARD_DENY_PATTERNS)
 
-    async def execute(self, command: str, timeout: int = 60) -> Dict[str, Any]:
+    async def execute(self, command: Any, timeout: int = 60) -> Dict[str, Any]:
+        if command is None or not isinstance(command, str):
+            return {"success": False, "error": "shell: empty or non-string command"}
         command = command.strip()
+        if not command:
+            return {"success": False, "error": "shell: empty command"}
 
         # Hard deny — no user override possible
         if self._hard_denied(command):

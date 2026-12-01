@@ -22,7 +22,7 @@ class HardwareMonitor:
                     core_temps = list(temps.values())[0]
                     if core_temps:
                         temp = core_temps[0].current
-        except:
+        except Exception:
             pass
 
         # GPU (Stub for pynvml integration)

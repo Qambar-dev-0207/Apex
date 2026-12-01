@@ -198,20 +198,22 @@ class VoiceLayer:
 
     # ── TTS ──────────────────────────────────────────────────────────────
     async def speak(self, text: str) -> None:
-        if self._muted or not text.strip():
+        if self._muted or not text or not str(text).strip():
             return
+        text = str(text)
         self._ensure_kokoro()
         if self._kokoro is None or sd is None:
             self._log(text)  # fallback: just print
             return
         try:
+            from src.core.safe_utils import safe_running_loop
             # Clean markdown formatting before speaking
             import re
             clean_text = text.replace("**", "").replace("*", "").replace("`", "")
             clean_text = re.sub(r'\[cyan\]|\[/cyan\]|\[yellow\]|\[/yellow\]|\[green\]|\[/green\]|\[red\]|\[/red\]|\[bold\]|\[/bold\]', '', clean_text)
             clean_text = re.sub(r'\[([^\]]+)\]\([^\)]+\)', r'\1', clean_text)
             
-            loop = asyncio.get_event_loop()
+            loop = safe_running_loop()
             samples, sr = await loop.run_in_executor(
                 None, lambda: self._kokoro.create(clean_text, voice=self.cfg.kokoro_voice)
             )
@@ -231,7 +233,8 @@ class VoiceLayer:
         silence_start: Optional[float] = None
         t0 = time.time()
 
-        loop = asyncio.get_event_loop()
+        from src.core.safe_utils import safe_running_loop
+        loop = safe_running_loop()
         q: asyncio.Queue = asyncio.Queue()
 
         def _callback(indata, frame_count, time_info, status):
@@ -284,7 +287,8 @@ class VoiceLayer:
         self._running = True
         self._log("listening for wake word...")
 
-        loop = asyncio.get_event_loop()
+        from src.core.safe_utils import safe_running_loop
+        loop = safe_running_loop()
         q: asyncio.Queue = asyncio.Queue()
 
         def _wake_callback(indata, frame_count, time_info, status):

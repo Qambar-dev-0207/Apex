@@ -168,7 +168,10 @@ Output JSON list of proposals using this schema per item:
                 contents=prompt,
                 config={"response_mime_type": "application/json"},
             )
-            raw = json.loads(res.text)
+            from src.core.safe_utils import safe_text, safe_json_loads
+            raw = safe_json_loads(safe_text(res))
+            if raw is None:
+                return self._heuristic(papers, eco_items)
         except Exception as e:
             self._log(f"gemini fail: {e}", level="warn")
             return self._heuristic(papers, eco_items)

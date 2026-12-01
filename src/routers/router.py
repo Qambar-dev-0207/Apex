@@ -26,6 +26,7 @@ from src.tools.api_connector import ApiConnectorTool
 from src.services.app_launcher import AppLauncherService
 from src.tools.registry import resolve_tool_name, ToolTelemetry, get_spec
 from src.core.reflex import Reflex
+from src.core.safe_utils import safe_text, safe_json_loads
 from dotenv import load_dotenv
 
 class InputClassifier:
@@ -100,15 +101,9 @@ class InputClassifier:
                         messages=[{"role": "user", "content": prompt}],
                         options={"temperature": 0.1}
                     )
-                    content = response.message.content.strip()
-                    if content.startswith("```"):
-                        lines = content.splitlines()
-                        if lines[0].startswith("```"):
-                            lines = lines[1:]
-                        if lines and lines[-1].startswith("```"):
-                            lines = lines[:-1]
-                        content = "\n".join(lines).strip()
-                    classification = json.loads(content)
+                    classification = safe_json_loads(safe_text(response))
+                    if not isinstance(classification, dict):
+                        raise ValueError("Invalid classification JSON")
                     if skill and not classification.get('autonomous_skill_id'):
                         classification['autonomous_skill_id'] = skill.name
                     classification.setdefault("_reflex", decision.to_classification()["_reflex"])
@@ -155,7 +150,9 @@ class InputClassifier:
                     continue
             if not res or not res.text:
                 return self._heuristic_classify(text, skill)
-            classification = json.loads(res.text)
+            classification = safe_json_loads(safe_text(res))
+            if not isinstance(classification, dict):
+                return self._heuristic_classify(text, skill)
             if skill and not classification.get('autonomous_skill_id'):
                 classification['autonomous_skill_id'] = skill.name
             # Tag with Reflex's local view too — main.py uses it for memory gating.
@@ -252,7 +249,8 @@ class ParallelExecutor:
     """
     def __init__(self, console=None, primary_brain=None, mcp_client=None,
                  retina=None, code_compass=None, knowledge_forge=None,
-                 agent_swarm=None, think_partner=None, codebase_indexer=None):
+                 agent_swarm=None, think_partner=None, codebase_indexer=None,
+                 hooks=None):
         self.sandbox = SandboxExecutor()
         self.web_search = WebSearchTool()
         self.web_fetch = WebFetchTool()
@@ -276,6 +274,7 @@ class ParallelExecutor:
         self.knowledge_forge = knowledge_forge
         self.agent_swarm = agent_swarm
         self.think_partner = think_partner
+        self.hooks = hooks
         from src.tools.codebase_index import CodebaseIndexTool
         self.codebase_index = CodebaseIndexTool(indexer=codebase_indexer)
         self.weather = WeatherTool()
@@ -296,68 +295,98 @@ class ParallelExecutor:
 
     async def _fallback_recovery(self, step: Dict[str, Any], error: str) -> Dict[str, Any]:
         is_offline = os.getenv("APEX_OFFLINE", "0") == "1"
+        action = step.get("action", "unknown")
+        input_data = step.get("input_data", "")
         if is_offline:
             try:
                 from src.models.local_path import OllamaClient
                 ollama = OllamaClient()
                 response = await ollama.client.chat(
                     model=ollama.llm_model,
-                    messages=[{"role": "user", "content": f"FAIL_RECOVERY: {step['action']} Error: {error}"}]
+                    messages=[{"role": "user", "content": f"FAIL_RECOVERY: {action} Error: {error}"}]
                 )
-                return {"success": True, "output": response.message.content.strip(), "error": None}
+                return {"success": True, "output": safe_text(response), "error": None}
             except Exception:
                 pass
-        if self.primary:
+        if getattr(self, "primary", None):
             try:
                 res = self.primary.client.models.generate_content(
                     model=self.primary.model_id,
-                    contents=f"FAIL_RECOVERY: {step['action']} Error: {error}",
+                    contents=f"FAIL_RECOVERY: {action} Error: {error}",
                 )
-                return {"success": True, "output": res.text, "error": None}
+                return {"success": True, "output": safe_text(res), "error": None}
             except Exception:
                 pass
-        resp = await self.tertiary.generate_response(
-            f"Task: {step['action']}. Data: {step['input_data']}"
-        )
-        return {"success": True, "output": resp, "error": None}
+        if getattr(self, "tertiary", None):
+            try:
+                resp = await self.tertiary.generate_response(
+                    f"Task: {action}. Data: {input_data}"
+                )
+                return {"success": True, "output": resp or "", "error": None}
+            except Exception:
+                pass
+        return {"success": False, "output": "", "error": error}
 
     async def execute_step(self, step: Dict[str, Any]) -> Dict[str, Any]:
         async with self.concurrency_limit:
+            step_id = step.get("id", "?")
+            raw_action = step.get("action") or ""
+            action_lower = str(raw_action).lower()
+            raw_input = step.get("input_data")
+            input_str = "" if raw_input is None else (json.dumps(raw_input) if isinstance(raw_input, (dict, list)) else str(raw_input))
             # Resolve tool aliases (fs → filesystem, web → web_search, etc.)
-            raw_tool = step.get('tool', '')
+            raw_tool = step.get('tool') or ''
             canonical = resolve_tool_name(raw_tool)
             if canonical and canonical != raw_tool:
                 if self.console:
-                    self.console.print(f"[dim]NODE_{step['id']} alias '{raw_tool}' -> '{canonical}'[/dim]")
+                    self.console.print(f"[dim]NODE_{step_id} alias '{raw_tool}' -> '{canonical}'[/dim]")
                 step['tool'] = canonical
-            if self.console: self.console.print(f"[cyan]NODE_{step['id']} -> {step['action']}...[/cyan]")
+            else:
+                step['tool'] = raw_tool
+            if self.console: self.console.print(f"[cyan]NODE_{step_id} -> {raw_action}...[/cyan]")
+            if self.hooks:
+                try:
+                    pre = await self.hooks.evaluate("PreToolUse", {
+                        "tool": step.get("tool", ""),
+                        "tool_name": step.get("tool", ""),
+                        "action": raw_action,
+                        "input_data": input_str,
+                    })
+                    if pre.get("blocked"):
+                        self.telemetry.record(step.get("tool", ""), False, pre.get("reason", "hook blocked"))
+                        return {"success": False, "output": "", "error": f"Blocked by PreToolUse hook: {pre.get('reason')}"}
+                except Exception:
+                    pass
             res = {"success": True, "output": "", "error": None}
             try:
                 if step['tool'] == "research_swarm":
-                    ska = await self.swarm.run_swarm(step['input_data'])
-                    res["output"] = f"Artifact: {ska.summary}"
+                    ska = await self.swarm.run_swarm(input_str)
+                    res["output"] = f"Artifact: {getattr(ska, 'summary', '')}"
                 elif step['tool'] == "git":
-                    if "commit" in step['action']: res.update(self.git.commit(step['input_data'] or "APEX auto-commit"))
-                    elif "status" in step['action']: res.update(self.git.status())
-                    elif "add" in step['action']: res.update(self.git.add(step['input_data'] or "."))
-                    elif "diff" in step['action']: res.update(self.git.diff(cached="cached" in step['action']))
-                    elif "push" in step['action']: res.update(self.git.push())
-                    elif "pull" in step['action']: res.update(self.git.pull())
-                    elif "log" in step['action']: res.update(self.git.log())
-                    elif "checkout" in step['action']: res.update(self.git.checkout(step['input_data']))
+                    if "commit" in action_lower: res.update(self.git.commit(input_str or "APEX auto-commit"))
+                    elif "status" in action_lower: res.update(self.git.status())
+                    elif "add" in action_lower: res.update(self.git.add(input_str or "."))
+                    elif "diff" in action_lower: res.update(self.git.diff(cached="cached" in action_lower))
+                    elif "push" in action_lower: res.update(self.git.push())
+                    elif "pull" in action_lower: res.update(self.git.pull())
+                    elif "log" in action_lower: res.update(self.git.log())
+                    elif "checkout" in action_lower: res.update(self.git.checkout(input_str))
                     else: res.update(self.git.status())
                 elif step['tool'] == "python_executor":
-                    if any(k in step['action'].lower() for k in ["write", "coding", "implement", "create"]):
-                        pres = await self.coding_pipeline.execute_task(step['input_data'])
+                    if any(k in action_lower for k in ["write", "coding", "implement", "create"]):
+                        pres = await self.coding_pipeline.execute_task(input_str)
                         res.update({
                             "success": pres["validation"].success,
                             "output": f"Code Generated and Validated:\n{pres['code']}"
                         })
                     else:
-                        res.update(self.sandbox.execute(step['input_data']))
+                        res.update(self.sandbox.execute(input_str))
                 elif step['tool'] == "filesystem":
                     active = self.workspace.get_active()
                     root = active.root_dir if active else "."
+                    prev_root = self.fs.project_root
+                    if active and active.root_dir:
+                        self.fs.project_root = os.path.abspath(active.root_dir)
 
                     def _parse_payload(raw) -> Dict[str, Any]:
                         if isinstance(raw, dict):
@@ -427,31 +456,41 @@ class ParallelExecutor:
                 elif step['tool'] == "shell":
                     res.update(await self.shell.execute(step['input_data']))
                 elif step['tool'] == "workspace":
-                    if step['action'] == "scan":
-                        active = self.workspace.get_active()
-                        if active:
-                            tree = self.workspace.scan_local_files(active.name)
-                            res["output"] = f"Workspace scanned. Found {len(tree)} files."
-                        else:
-                            res.update({"success": False, "error": "No active project to scan."})
-                    elif step['action'] == "summarize":
-                        active = self.workspace.get_active()
-                        if active:
-                            res["output"] = self.workspace.get_project_context_summary(active.name)
-                        else:
-                            res.update({"success": False, "error": "No active project."})
+                    ws_action = str(step.get('action', '')).lower()
+                    active = self.workspace.get_active()
+                    if not active:
+                        res.update({"success": False, "error": "No active project."})
+                    elif "directives" in ws_action:
+                        res["output"] = self.workspace.get_directives(active.name) or "(no directives)"
+                    elif "list" in ws_action:
+                        res["output"] = ", ".join(self.workspace.list_projects()) or "(no projects)"
+                    elif "scan" in ws_action and "summarize" not in ws_action and "deep" not in ws_action and "summary" not in ws_action:
+                        tree = self.workspace.scan_local_files(active.name)
+                        summary = self.workspace.get_project_context_summary(active.name)
+                        res["output"] = f"Workspace scanned ({len(tree)} files).\n{summary}"
+                    else:
+                        self.workspace.scan_local_files(active.name)
+                        res["output"] = self.workspace.get_project_context_summary(active.name)
                 elif step['tool'] == "mcp":
-                    try:
-                        data = json.loads(step['input_data'])
-                    except (json.JSONDecodeError, TypeError):
+                    data = safe_json_loads(raw_input)
+                    if not isinstance(data, dict):
                         res.update({"success": False, "error": "mcp tool requires JSON input_data"})
                         return await self._fallback_recovery(step, res["error"])
-                    if step['action'] == "connect":
-                        res.update(await self.mcp.connect(data['server'], data['command'], data.get('args'), data.get('env')))
+                    server = data.get("server")
+                    if action_lower == "connect":
+                        cmd_name = data.get("command")
+                        if not server or not cmd_name:
+                            res.update({"success": False, "error": "mcp connect requires server and command"})
+                        else:
+                            res.update(await self.mcp.connect(server, cmd_name, data.get('args'), data.get('env')))
                     else:
-                        res.update(await self.mcp.call_tool(data['server'], data['tool'], data['args']))
+                        tool_name = data.get("tool")
+                        if not server or not tool_name:
+                            res.update({"success": False, "error": "mcp call requires server and tool"})
+                        else:
+                            res.update(await self.mcp.call_tool(server, tool_name, data.get('args') or {}))
                 elif step['tool'] == "web_search":
-                    data = await self.web_search.asearch(step['input_data'] or step['action'])
+                    data = await self.web_search.asearch(input_str or raw_action)
                     if data.get("success"):
                         snippets = "\n".join(f"- {r.get('title','')}: {r.get('snippet','')[:200]} ({r.get('url','')})" for r in data.get("results", [])[:5])
                         res["output"] = snippets or "No results."
@@ -460,37 +499,38 @@ class ParallelExecutor:
                 elif step['tool'] == "vision":
                     if not self.retina:
                         res.update({"success": False, "error": "vision tool not wired"})
-                    elif "capture" in step['action']:
+                    elif "capture" in action_lower:
                         path = self.retina.capture_screen()
                         res["output"] = f"Captured: {path}"
-                    elif "ocr" in step['action']:
+                    elif "ocr" in action_lower:
                         try:
-                            res["output"] = self.retina.ocr_image(step['input_data'])
+                            res["output"] = await self.retina.ocr_image(input_str)
                         except AttributeError:
                             res.update({"success": False, "error": "RetinaTool.ocr_image not available"})
-                    elif step['action'] == "describe_video":
+                    elif action_lower == "describe_video":
                         try:
-                            res["output"] = await self.retina.describe_video(step['input_data'])
+                            res["output"] = await self.retina.describe_video(input_str)
                         except AttributeError:
                             res.update({"success": False, "error": "RetinaTool.describe_video not available"})
-                    elif step['action'] == "transcribe_audio":
+                    elif action_lower == "transcribe_audio":
                         try:
-                            res["output"] = await self.retina.transcribe_audio(step['input_data'])
+                            res["output"] = await self.retina.transcribe_audio(input_str)
                         except AttributeError:
                             res.update({"success": False, "error": "RetinaTool.transcribe_audio not available"})
-                    elif step['action'] == "understand_media":
+                    elif action_lower == "understand_media":
                         try:
-                            mres = await self.retina.understand_media(step['input_data'])
+                            mres = await self.retina.understand_media(input_str)
+                            mres = mres or {}
                             res["output"] = f"[{mres.get('kind','?')}] {mres.get('output','')}"
                         except AttributeError:
                             res.update({"success": False, "error": "RetinaTool.understand_media not available"})
-                    elif "describe" in step['action']:
+                    elif "describe" in action_lower:
                         try:
-                            res["output"] = await self.retina.describe(step['input_data'])
+                            res["output"] = await self.retina.describe(input_str)
                         except AttributeError:
                             res.update({"success": False, "error": "RetinaTool.describe not available"})
                     else:
-                        res.update({"success": False, "error": f"vision: unknown action '{step['action']}'"})
+                        res.update({"success": False, "error": f"vision: unknown action '{raw_action}'"})
                 elif step['tool'] == "hardware":
                     vitals = self.hw.get_vitals()
                     res["output"] = (
@@ -500,59 +540,62 @@ class ParallelExecutor:
                 elif step['tool'] == "code_compass":
                     if not self.code_compass:
                         res.update({"success": False, "error": "code_compass not wired"})
-                    elif "stats" in step['action']:
+                    elif "stats" in action_lower:
                         try:
                             res["output"] = json.dumps(self.code_compass.stats(), indent=2)
                         except Exception as e:
                             res.update({"success": False, "error": f"code_compass.stats: {e}"})
-                    elif "search" in step['action']:
+                    elif "search" in action_lower:
                         try:
-                            hits = self.code_compass.find_symbol(step['input_data'])
+                            hits = self.code_compass.find_symbol(input_str)
                             res["output"] = json.dumps(hits[:20], indent=2) if hits else "no matches"
                         except Exception as e:
                             res.update({"success": False, "error": f"code_compass.search: {e}"})
-                    elif "context" in step['action']:
+                    elif "context" in action_lower:
                         try:
-                            res["output"] = self.code_compass.context_for_query(step['input_data'])
+                            res["output"] = self.code_compass.context_for_query(input_str)
                         except Exception as e:
                             res.update({"success": False, "error": f"code_compass.context: {e}"})
                     else:
-                        res.update({"success": False, "error": f"code_compass: unknown action '{step['action']}'"})
+                        res.update({"success": False, "error": f"code_compass: unknown action '{raw_action}'"})
                 elif step['tool'] == "knowledge_forge":
                     if not self.knowledge_forge:
                         res.update({"success": False, "error": "knowledge_forge not wired"})
-                    elif "search_papers" in step['action']:
-                        hits = self.knowledge_forge.search_papers(step['input_data'], n=8)
+                    elif "search_papers" in action_lower:
+                        hits = self.knowledge_forge.search_papers(input_str, n=8)
                         res["output"] = json.dumps(hits, indent=2) if hits else "no matches"
-                    elif "list_proposals" in step['action']:
+                    elif "list_proposals" in action_lower:
                         props = self.knowledge_forge.list_proposals(limit=10)
                         res["output"] = json.dumps([{"id": p.get("id"), "title": p.get("title")} for p in props], indent=2)
-                    elif "status" in step['action']:
+                    elif "status" in action_lower:
                         res["output"] = json.dumps(self.knowledge_forge.status_summary(), indent=2)
-                    elif "digest" in step['action']:
+                    elif "digest" in action_lower:
                         res["output"] = json.dumps(self.knowledge_forge.briefing_digest(), indent=2)
                     else:
-                        res.update({"success": False, "error": f"knowledge_forge: unknown action '{step['action']}'"})
+                        res.update({"success": False, "error": f"knowledge_forge: unknown action '{raw_action}'"})
                 elif step['tool'] == "swarm":
                     if not self.agent_swarm:
                         res.update({"success": False, "error": "agent swarm not wired"})
                     else:
                         # input may be plain goal string OR JSON {goal, roster, rounds}
-                        try:
-                            data = json.loads(step['input_data'])
-                            goal = data.get("goal", "")
+                        data = safe_json_loads(raw_input)
+                        if isinstance(data, dict):
+                            goal = str(data.get("goal", ""))
                             roster = data.get("roster")
-                            rounds = int(data.get("rounds", 1))
-                        except (json.JSONDecodeError, TypeError):
-                            goal = step['input_data']
+                            try:
+                                rounds = int(data.get("rounds", 1))
+                            except (TypeError, ValueError):
+                                rounds = 1
+                        else:
+                            goal = input_str
                             roster = None
                             rounds = 1
-                        sres = await self.agent_swarm.run(goal, rounds=rounds, roster=roster)
+                        sres = await self.agent_swarm.run(goal, rounds=rounds, roster=roster) or {}
                         res.update({"success": sres.get("ok", False),
-                                    "output": sres.get("artifact", "")[:4000],
+                                    "output": str(sres.get("artifact", ""))[:4000],
                                     "error": sres.get("error")})
                 elif step['tool'] == "web_fetch":
-                    data = await self.web_fetch.afetch(step['input_data'])
+                    data = await self.web_fetch.afetch(input_str)
                     if data.get("success"):
                         res["output"] = data.get("output", "")[:8000]
                     else:
@@ -560,57 +603,54 @@ class ParallelExecutor:
                 elif step['tool'] == "todo":
                     active = self.workspace.get_active()
                     proj_root = active.root_dir if active else None
-                    action = step['action'].lower()
-                    if action == "add":
-                        res.update(self.todo.add(step['input_data'], project_root=proj_root))
-                    elif action == "list":
+                    if action_lower == "add":
+                        res.update(self.todo.add(input_str, project_root=proj_root))
+                    elif action_lower == "list":
                         res.update(self.todo.list(project_root=proj_root))
-                    elif action == "update":
-                        try:
-                            data = json.loads(step['input_data'])
-                            res.update(self.todo.update(data['id'], data['status'], project_root=proj_root))
-                        except Exception as e:
-                            res.update({"success": False, "error": f"todo:update needs JSON {{id,status}} — {e}"})
-                    elif action == "remove":
-                        res.update(self.todo.remove(step['input_data'].strip(), project_root=proj_root))
-                    elif action == "clear_completed":
+                    elif action_lower == "update":
+                        data = safe_json_loads(raw_input)
+                        if not isinstance(data, dict) or not data.get("id") or not data.get("status"):
+                            res.update({"success": False, "error": "todo:update needs JSON {id, status}"})
+                        else:
+                            res.update(self.todo.update(str(data["id"]), str(data["status"]), project_root=proj_root))
+                    elif action_lower == "remove":
+                        res.update(self.todo.remove(input_str.strip(), project_root=proj_root))
+                    elif action_lower == "clear_completed":
                         res.update(self.todo.clear_completed(project_root=proj_root))
                     else:
-                        res.update({"success": False, "error": f"todo: unknown action '{action}'"})
+                        res.update({"success": False, "error": f"todo: unknown action '{action_lower}'"})
                 elif step['tool'] == "diff":
-                    res.update(self.diff.run(step['input_data']))
+                    res.update(self.diff.run(input_str))
                 elif step['tool'] == "desktop_control":
-                    action = step['action'].lower()
-                    res.update(await self.desktop_control.execute(action, step['input_data']))
+                    res.update(await self.desktop_control.execute(action_lower, input_str))
                 elif step['tool'] == "app_launcher":
-                    action = step.get('action', 'launch').lower()
-                    res.update(await self.app_launcher.execute(action, step.get('input_data', '')))
+                    res.update(await self.app_launcher.execute(action_lower or 'launch', input_str))
                 elif step['tool'] == "codebase_index":
-                    action = step['action'].lower()
-                    if action == "search":
-                        res.update(await self.codebase_index.search(step['input_data']))
-                    elif action == "index":
-                        rebuild = step['input_data'] == "rebuild"
+                    if action_lower == "search":
+                        res.update(await self.codebase_index.search(input_str))
+                    elif action_lower == "index":
+                        rebuild = input_str == "rebuild"
                         res.update(await self.codebase_index.index(rebuild=rebuild))
                     else:
-                        res.update({"success": False, "error": f"codebase_index: unknown action '{action}'"})
+                        res.update({"success": False, "error": f"codebase_index: unknown action '{action_lower}'"})
                 elif step['tool'] == "think_partner":
                     if not self.think_partner:
                         res.update({"success": False, "error": "think_partner not wired"})
                     else:
-                        action = step['action'].lower()
-                        prompt_text = step['input_data']
-                        method = getattr(self.think_partner, action, None)
+                        method = getattr(self.think_partner, action_lower, None)
                         if not method or not callable(method):
                             res.update({"success": False,
-                                        "error": f"think_partner: unknown action '{action}'"})
+                                        "error": f"think_partner: unknown action '{action_lower}'"})
                         else:
-                            tp_res = await method(prompt_text)
-                            res["output"] = tp_res.get("output", json.dumps(tp_res, indent=2)[:4000])
+                            tp_res = await method(input_str)
+                            if isinstance(tp_res, dict):
+                                res["output"] = tp_res.get("output", json.dumps(tp_res, indent=2)[:4000])
+                            else:
+                                res["output"] = str(tp_res or "")[:4000]
                 elif step['tool'] == "weather":
-                    res.update(await self.weather.execute(step['action'], step['input_data']))
+                    res.update(await self.weather.execute(raw_action, input_str))
                 elif step['tool'] == "api_connector":
-                    res.update(await self.api_connector.execute(step['action'], step['input_data']))
+                    res.update(await self.api_connector.execute(raw_action, input_str))
                 else:
                     spec = get_spec(step['tool'])
                     hint = ""
@@ -622,13 +662,39 @@ class ParallelExecutor:
                         "error": f"unknown tool '{step['tool']}'{hint}",
                     })
 
+                if self.hooks:
+                    try:
+                        post = await self.hooks.evaluate("PostToolUse", {
+                            "tool": step.get("tool", ""),
+                            "tool_name": step.get("tool", ""),
+                            "action": step.get("action", ""),
+                            "success": bool(res.get("success")),
+                            "tool_response": str(res.get("output") if res.get("success") else res.get("error", ""))[:2000],
+                        })
+                        if post.get("blocked"):
+                            reason = post.get("reason") or "PostToolUse hook rejected output"
+                            res["success"] = False
+                            res["error"] = f"PostToolUse hook blocked: {reason}"
+                            res["hook_blocked"] = True
+                    except Exception:
+                        pass
+
                 if not res["success"]:
-                    self.telemetry.record(step.get('tool', ''), False, res.get("error", ""))
-                    return await self._fallback_recovery(step, res.get("error", "Error"))
+                    err_msg = str(res.get("error", ""))
+                    self.telemetry.record(step.get('tool', ''), False, err_msg)
+                    if res.get("hook_blocked") or "security policy" in err_msg or "escapes workspace root" in err_msg:
+                        return res
+                    return await self._fallback_recovery(step, err_msg or "Error")
                 self.telemetry.record(step.get('tool', ''), True)
             except Exception as e:
                 self.telemetry.record(step.get('tool', ''), False, str(e))
                 return await self._fallback_recovery(step, str(e))
+            finally:
+                if step.get("tool") == "filesystem":
+                    try:
+                        self.fs.project_root = prev_root
+                    except NameError:
+                        pass
             return res
 
     async def run(self, plan: ExecutionPlan) -> List[Dict[str, Any]]:

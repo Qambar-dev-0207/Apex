@@ -19,7 +19,7 @@ class PolicyManager:
             with open(self.policy_path, "r") as f:
                 try:
                     return json.load(f)
-                except:
+                except Exception:
                     pass
         return {
             "allowed_commands": ["git status", "ls", "dir", "pwd", "whoami"],
@@ -33,7 +33,7 @@ class PolicyManager:
 
     def check(self, command: str) -> str:
         """Returns 'allow', 'deny', or 'ask'."""
-        command = command.strip()
+        command = (command or "").strip()
 
         for c in self.policy.get("denied_commands", []):
             if c == "*":

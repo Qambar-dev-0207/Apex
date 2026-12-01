@@ -12,7 +12,7 @@ class CodeValidator:
     def __init__(self, model_name: str = "gemini-3.8-flash"):
         load_dotenv()
         self.api_key = os.getenv("GEMINI_API_KEY")
-        self.client = genai.Client(api_key=self.api_key)
+        self.client = genai.Client(api_key=self.api_key) if self.api_key else None
         self.model_id = model_name
         self.sandbox = SandboxExecutor()
 
@@ -20,6 +20,13 @@ class CodeValidator:
         """
         Generates and runs tests for the provided code based on the spec.
         """
+        if not self.client:
+            return ValidationResult(
+                success=False,
+                test_output="",
+                errors=["GEMINI_API_KEY missing — CodeValidator offline"],
+                generated_code=code,
+            )
         # 1. Generate unit tests based on the spec and code
         test_prompt = f"""
         Generate a Python unittest script for the following code.
@@ -39,18 +46,19 @@ class CodeValidator:
         """
         
         try:
+            from src.core.safe_utils import safe_text, safe_running_loop
             response = self.client.models.generate_content(
                 model=self.model_id,
                 contents=test_prompt
             )
-            test_code = response.text.replace("```python", "").replace("```", "").strip()
+            test_code = safe_text(response).replace("```python", "").replace("```", "").strip()
             
             # 2. Combine code and tests into a single script for execution
             # In a real pipeline, we'd save them as separate files.
             execution_script = f"{code}\n\n{test_code}"
             
             # 3. Run in sandbox
-            loop = asyncio.get_event_loop()
+            loop = safe_running_loop()
             result = await loop.run_in_executor(None, self.sandbox.execute, execution_script)
             
             success = result["success"]

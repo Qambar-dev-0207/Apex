@@ -108,7 +108,8 @@ class MimoClient:
                 }
                 
             completion = self.client.chat.completions.create(**kwargs)
-            return completion.choices[0].message.content or ""
+            from src.core.safe_utils import safe_choice_content
+            return safe_choice_content(completion)
         except Exception as e:
             return f"[Client error] {sanitize_error(e)}"
 
@@ -120,7 +121,8 @@ class MimoClient:
         temperature: float = 1.0,
         top_p: float = 0.95,
     ) -> str:
-        loop = asyncio.get_event_loop()
+        from src.core.safe_utils import safe_running_loop
+        loop = safe_running_loop()
         return await loop.run_in_executor(
             None,
             lambda: self.get_completion(

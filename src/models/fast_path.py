@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 
 from src.core.time_context import TimeContext
 from src.core.api_security import sanitize_error, detect_threat, KeyThreat, leaked_key_warning
+from src.core.safe_utils import safe_choice_content
 
 class GroqClient:
     """
@@ -58,7 +59,8 @@ class GroqClient:
                     model=m,
                 )
                 self.model = m
-                return chat_completion.choices[0].message.content
+                content = safe_choice_content(chat_completion)
+                return content or ""
             except Exception as e:
                 last_error = e
                 err_str = str(e)
@@ -98,7 +100,10 @@ class GroqClient:
                     stream=True,
                 )
                 for chunk in stream:
-                    delta = chunk.choices[0].delta.content
+                    choices = getattr(chunk, "choices", None) or []
+                    if not choices:
+                        continue
+                    delta = getattr(getattr(choices[0], "delta", None), "content", None)
                     if delta:
                         yield delta
                 self.model = m

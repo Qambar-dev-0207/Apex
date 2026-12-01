@@ -18,16 +18,18 @@ All animations are tty-safe (`console.is_terminal`). Non-tty degrades to plain p
 """
 
 import asyncio
+from contextlib import contextmanager
 import math
 import random
 import sys
 import time
-from typing import Awaitable, Generator, Iterable, List, Optional
+from typing import Any, Awaitable, Generator, Iterable, List, Optional
 
 import pyfiglet
 from rich.align import Align
 from rich.columns import Columns
 from rich.console import Console
+from rich.errors import LiveError
 from rich.live import Live
 from rich.panel import Panel
 from rich.spinner import Spinner
@@ -60,7 +62,48 @@ _PHASE_GLYPHS = {
 
 
 def _is_animatable(console: Console) -> bool:
-    return bool(getattr(console, "is_terminal", False)) and "dumb" not in (sys.stdout.encoding or "").lower()
+    return (
+        bool(getattr(console, "is_terminal", False))
+        and "dumb" not in (sys.stdout.encoding or "").lower()
+        and getattr(console, "_live", None) is None
+    )
+
+
+class _NoopLive:
+    """Drop-in stub yielded by safe_live when a Live display cannot be started."""
+
+    def update(self, *_args, **_kwargs) -> None:
+        return None
+
+
+@contextmanager
+def safe_live(
+    renderable: Any = "",
+    *,
+    console: Optional[Console] = None,
+    refresh_per_second: float = 10,
+    transient: bool = True,
+    fallback_text: str = "",
+):
+    """Safely enter Rich Live; degrades to a no-op stub if another Live is active or non-TTY."""
+    c = console or Console()
+    if not _is_animatable(c):
+        if fallback_text:
+            c.print(f"  [dim]{fallback_text}[/dim]")
+        yield _NoopLive()
+        return
+    try:
+        with Live(
+            renderable,
+            console=c,
+            refresh_per_second=refresh_per_second,
+            transient=transient,
+        ) as live:
+            yield live
+    except LiveError:
+        if fallback_text:
+            c.print(f"  [dim]{fallback_text}[/dim]")
+        yield _NoopLive()
 
 
 def _glyph_for(label: str) -> str:
@@ -119,7 +162,7 @@ def pulse_banner(
 
     frame_total = cycles * len(_PULSE_PALETTE) * 2
     palette = list(_PULSE_PALETTE) + list(reversed(_PULSE_PALETTE))
-    with Live("", console=console, refresh_per_second=fps, transient=False) as live:
+    with safe_live("", console=console, refresh_per_second=fps, transient=False) as live:
         for f in range(frame_total):
             t = palette[f % len(palette)]
             rendered = Text()
@@ -200,7 +243,7 @@ def decrypt_reveal_banner(
         return out
 
     delay = 1.0 / fps
-    with Live("", console=console, refresh_per_second=fps, transient=False) as live:
+    with safe_live("", console=console, refresh_per_second=fps, transient=False) as live:
         # Stage 1 — reveal from left to right
         col = 0
         ghost = 0
@@ -241,7 +284,7 @@ def _spectrum_bar(console: Console, duration: float = 0.7, fps: int = 30,
     rng = random.Random()
     end = time.time() + duration
     bars = [rng.randint(0, height) for _ in range(width)]
-    with Live("", console=console, refresh_per_second=fps, transient=True) as live:
+    with safe_live("", console=console, refresh_per_second=fps, transient=True) as live:
         while time.time() < end:
             # walk each bar up/down by 1 toward a new random target
             for i in range(width):
@@ -277,7 +320,7 @@ def sparkle_panel(
         console.print(Panel(text, title=title, border_style="cyan"))
         return
     palette = list(border_palette)
-    with Live("", console=console, refresh_per_second=fps, transient=False) as live:
+    with safe_live("", console=console, refresh_per_second=fps, transient=False) as live:
         for i in range(cycles):
             live.update(Panel(
                 text,
@@ -304,7 +347,7 @@ def matrix_rain(
     cols = [random.randint(0, height - 1) for _ in range(width)]
     speeds = [random.choice((1, 1, 2)) for _ in range(width)]
     end = time.time() + duration
-    with Live("", console=console, refresh_per_second=fps, transient=True) as live:
+    with safe_live("", console=console, refresh_per_second=fps, transient=True) as live:
         while time.time() < end:
             grid = [[" "] * width for _ in range(height)]
             for x in range(width):
@@ -363,7 +406,7 @@ def neural_pulse(
     end_t = time.time() + duration
     frame = 0
 
-    with Live("", console=console, refresh_per_second=fps, transient=True) as live:
+    with safe_live("", console=console, refresh_per_second=fps, transient=True) as live:
         while time.time() < end_t:
             grid = [[" "] * W for _ in range(H)]
 
@@ -422,7 +465,7 @@ async def thinking_orb(
     glyph = _glyph_for(label)
     spin = Spinner(spinner, text=Text(f" {glyph}  {label}", style=f"bold {style}"))
     task = asyncio.ensure_future(coro)
-    with Live(spin, console=console, refresh_per_second=20, transient=True):
+    with safe_live(spin, console=console, refresh_per_second=20, transient=True):
         while not task.done():
             await asyncio.sleep(0.05)
     return task.result()
@@ -472,7 +515,7 @@ async def thinking_cascade(
         out.append(dots, style=f"dim {style}")
         return out
 
-    with Live("", console=console, refresh_per_second=fps * 4, transient=True) as live:
+    with safe_live("", console=console, refresh_per_second=fps * 4, transient=True) as live:
         while not task.done():
             now = time.time()
             elapsed = now - t_start
@@ -512,7 +555,7 @@ def response_reveal(
     sweep = ["grey50", "cyan", "bright_cyan", "magenta", "bright_cyan", final_border]
     # Clamp cycles to sweep length
     sequence = (sweep * ((cycles // len(sweep)) + 1))[:cycles] + [final_border]
-    with Live("", console=console, refresh_per_second=fps, transient=False) as live:
+    with safe_live("", console=console, refresh_per_second=fps, transient=False) as live:
         for border in sequence:
             live.update(Panel(text, title=f"[bold {border}]{title}[/bold {border}]",
                               border_style=border, padding=(1, 2)))
@@ -546,7 +589,7 @@ def stream_panel(
     cursor_frames = ("▋", " ")
     cf = 0
 
-    with Live("", console=console, refresh_per_second=24, transient=False) as live:
+    with safe_live("", console=console, refresh_per_second=24, transient=False) as live:
         for chunk in generator:
             accumulated.append(chunk)
             cf = (cf + 1) % 2
@@ -589,7 +632,7 @@ def progress_trail(
             console.print(f"  ✓ {s}")
         return
     state = ["○"] * len(steps)
-    with Live("", console=console, refresh_per_second=20, transient=False) as live:
+    with safe_live("", console=console, refresh_per_second=20, transient=False) as live:
         for i, _ in enumerate(steps):
             for f in _ORB_FRAMES:
                 state[i] = f
@@ -654,18 +697,22 @@ class StatusTicker:
     async def __aenter__(self):
         self._t_start = time.time()
         self._stop.clear()
-        if self._animatable:
-            self._live = Live(
-                self._render(),
-                console=self.console,
-                refresh_per_second=self.fps,
-                transient=True,
-            )
-            self._live.__enter__()
-            self._task = asyncio.create_task(self._spin())
-        else:
-            # Non-tty: print initial message
-            self.console.print(f"  ✶ {self._message}…")
+        if self._animatable and getattr(self.console, "_live", None) is None:
+            try:
+                self._live = Live(
+                    self._render(),
+                    console=self.console,
+                    refresh_per_second=self.fps,
+                    transient=True,
+                )
+                self._live.__enter__()
+                self._task = asyncio.create_task(self._spin())
+                return self
+            except LiveError:
+                self._live = None
+        # Non-tty or nested Live active: print initial message safely
+        self._live = None
+        self.console.print(f"  ✶ {self._message}…")
         return self
 
     async def __aexit__(self, exc_type, exc, tb):
@@ -791,20 +838,24 @@ class Agent3DLoader:
     async def __aenter__(self):
         self._t_start = time.time()
         self._stop.clear()
-        if self._animatable:
-            self._live = Live(
-                self._render(),
-                console=self.console,
-                refresh_per_second=self.fps,
-                transient=True,
-            )
-            self._live.__enter__()
-            self._task = asyncio.create_task(self._animate_loop())
-        else:
+        if self._animatable and getattr(self.console, "_live", None) is None:
             try:
-                self.console.print(f"  [bold {self.style}]>> Spawning {self.agent_name} ({self.model_name})[/bold {self.style}]")
-            except Exception:
-                pass
+                self._live = Live(
+                    self._render(),
+                    console=self.console,
+                    refresh_per_second=self.fps,
+                    transient=True,
+                )
+                self._live.__enter__()
+                self._task = asyncio.create_task(self._animate_loop())
+                return self
+            except LiveError:
+                self._live = None
+        self._live = None
+        try:
+            self.console.print(f"  [bold {self.style}]>> Spawning {self.agent_name} ({self.model_name})[/bold {self.style}]")
+        except Exception:
+            pass
         return self
 
     async def __aexit__(self, exc_type, exc, tb):

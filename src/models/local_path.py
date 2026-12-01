@@ -19,6 +19,7 @@ from typing import Optional, List, Generator, AsyncGenerator
 
 from src.core.models import ExecutionPlan, TaskStep
 from src.models.thinking_path import coerce_plan_dict
+from src.core.safe_utils import safe_text, safe_json_loads
 
 logger = logging.getLogger("apex.local_path")
 
@@ -311,16 +312,9 @@ OUTPUT SCHEMA (STRICT — emit ONLY valid JSON, no markdown fences):
                     messages=messages,
                     options={"temperature": 0.1},
                 )
-                content = response.message.content.strip()
-                if content.startswith("```"):
-                    lines = content.splitlines()
-                    if lines[0].startswith("```"):
-                        lines = lines[1:]
-                    if lines and lines[-1].startswith("```"):
-                        lines = lines[:-1]
-                    content = "\n".join(lines).strip()
-                
-                plan_dict = json.loads(content)
+                plan_dict = safe_json_loads(safe_text(response))
+                if not isinstance(plan_dict, dict):
+                    raise ValueError("Invalid JSON plan from Ollama")
                 coerced = coerce_plan_dict(plan_dict)
                 return ExecutionPlan(**coerced)
             except Exception as e:

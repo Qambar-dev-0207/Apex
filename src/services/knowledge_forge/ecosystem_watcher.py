@@ -287,7 +287,10 @@ ITEMS:
                 contents=prompt,
                 config={"response_mime_type": "application/json"},
             )
-            data = json.loads(res.text)
+            from src.core.safe_utils import safe_text, safe_json_loads
+            data = safe_json_loads(safe_text(res), default={"scores": []})
+            if not isinstance(data, dict):
+                data = {"scores": []}
         except Exception as e:
             self._log(f"score fail: {e}", level="warn")
             data = {"scores": []}

@@ -1,18 +1,84 @@
 import os
 import shutil
 import re
+import tempfile
+from pathlib import Path
 from typing import Dict, Any, Optional, List
 from rich.console import Console
 from src.tools.safety import SafetyGuard
 
+
+BLOCKED_PATHS = (
+    ".git/", ".env", "id_rsa", ".ssh/",
+    "id_ed25519", "id_dsa", "id_ecdsa",
+    "credentials", "secrets",
+)
+BLOCKED_EXTENSIONS = frozenset({
+    ".pem", ".key", ".p12", ".pfx", ".crt", ".cer", ".der",
+})
+
+
+def atomic_write_text(path: str, content: str) -> None:
+    """Write text atomically via a same-directory temp file and os.replace."""
+    abs_path = os.path.abspath(path)
+    parent = os.path.dirname(abs_path) or "."
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".apex_tmp_", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.replace(tmp_path, abs_path)
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
 class FilesystemAgent:
     """
     Handles comprehensive file and directory CRUD operations (Create, Read, Write, Update, Delete),
-    search, and discovery across the workspace.
+    search, and discovery across the workspace with atomic writes and path safety checks.
     """
-    def __init__(self, console: Optional[Console] = None, safety: Optional[SafetyGuard] = None):
+    def __init__(
+        self,
+        console: Optional[Console] = None,
+        safety: Optional[SafetyGuard] = None,
+        project_root: Optional[str] = None,
+    ):
         self.console = console or Console()
         self.safety = safety or SafetyGuard(console=self.console)
+        self.project_root = os.path.abspath(project_root) if project_root else None
+
+    def _check_path_safety(self, path: str, *, mutating: bool = True) -> Optional[str]:
+        """Validate workspace containment and blocked secret paths. Returns error message or None."""
+        abs_path = os.path.abspath(path)
+        if self.project_root:
+            try:
+                rel = Path(abs_path).resolve().relative_to(Path(self.project_root).resolve())
+                rel_posix = rel.as_posix()
+            except ValueError:
+                return f"Path escapes workspace root ({self.project_root}): {path}"
+        else:
+            rel_posix = abs_path.replace("\\", "/")
+
+        if not mutating:
+            return None
+
+        # Normalize to check blocked segments/prefixes on relative path or basename
+        norm = rel_posix.lstrip("./")
+        parts = [p for p in norm.split("/") if p]
+        base = os.path.basename(abs_path)
+        for b in BLOCKED_PATHS:
+            b_clean = b.rstrip("/")
+            if b_clean in parts or norm.startswith(b) or base == b_clean or base.startswith(".env"):
+                return f"Path blocked by security policy: {path}"
+        ext = os.path.splitext(abs_path)[1].lower()
+        if ext in BLOCKED_EXTENSIONS:
+            return f"File extension blocked by security policy ({ext}): {path}"
+        return None
 
     async def create_file(self, path: str, content: str = "", overwrite: bool = True) -> Dict[str, Any]:
         """
@@ -20,6 +86,10 @@ class FilesystemAgent:
         Ensures parent directories exist.
         """
         try:
+            safety_err = self._check_path_safety(path, mutating=True)
+            if safety_err:
+                return {"success": False, "error": safety_err}
+
             if not overwrite and os.path.exists(path):
                 return {"success": False, "error": f"File already exists: {path}"}
 
@@ -27,9 +97,7 @@ class FilesystemAgent:
             if not authorized:
                 return {"success": False, "error": "Permission denied by user."}
 
-            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(content)
+            atomic_write_text(path, content)
 
             line_count = len(content.splitlines()) if content else 0
             byte_count = len(content.encode("utf-8")) if content else 0
@@ -48,6 +116,10 @@ class FilesystemAgent:
         Creates a directory (and any necessary intermediate parents).
         """
         try:
+            safety_err = self._check_path_safety(path, mutating=True)
+            if safety_err:
+                return {"success": False, "error": safety_err}
+
             authorized = await self.safety.check_filesystem("create_dir", path)
             if not authorized:
                 return {"success": False, "error": "Permission denied by user."}
@@ -136,17 +208,19 @@ class FilesystemAgent:
 
     async def write_file(self, path: str, content: str) -> Dict[str, Any]:
         """
-        Writes (or overwrites) a file with content.
+        Writes (or overwrites) a file with content atomically.
         Creates parent directories automatically.
         """
         try:
+            safety_err = self._check_path_safety(path, mutating=True)
+            if safety_err:
+                return {"success": False, "error": safety_err}
+
             authorized = await self.safety.check_filesystem("write", path, content)
             if not authorized:
                 return {"success": False, "error": "Permission denied by user."}
 
-            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(content)
+            atomic_write_text(path, content)
 
             line_count = len(content.splitlines()) if content else 0
             byte_count = len(content.encode("utf-8")) if content else 0
@@ -173,6 +247,10 @@ class FilesystemAgent:
         Updates an existing file via surgical search/replace, atomic multi-edit, appending, or replacement.
         """
         try:
+            safety_err = self._check_path_safety(path, mutating=True)
+            if safety_err:
+                return {"success": False, "error": safety_err}
+
             if not os.path.exists(path):
                 return {"success": False, "error": f"File not found for update: {path}"}
 
@@ -219,8 +297,7 @@ class FilesystemAgent:
             else:
                 return {"success": False, "error": "No update operation specified (provide content, old_string/new_string, or edits)"}
 
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(updated)
+            atomic_write_text(path, updated)
 
             return {
                 "success": True,
@@ -243,6 +320,10 @@ class FilesystemAgent:
         Deletes a file or directory.
         """
         try:
+            safety_err = self._check_path_safety(path, mutating=True)
+            if safety_err:
+                return {"success": False, "error": safety_err}
+
             authorized = await self.safety.check_filesystem("delete", path)
             if not authorized:
                 return {"success": False, "error": "Permission denied by user."}

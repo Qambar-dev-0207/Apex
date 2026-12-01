@@ -25,6 +25,7 @@ except Exception:  # pragma: no cover
     genai = None
 
 from src.core.time_context import TimeContext
+from src.core.safe_utils import safe_text, safe_json_loads, safe_running_loop
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -129,7 +130,7 @@ async def rewrite_resume(text: str, target_role: Optional[str] = None,
         "Return JSON only."
     )
     try:
-        loop = asyncio.get_event_loop()
+        loop = safe_running_loop()
         res = await loop.run_in_executor(
             None,
             lambda: client.models.generate_content(
@@ -138,7 +139,7 @@ async def rewrite_resume(text: str, target_role: Optional[str] = None,
                 config={"response_mime_type": "application/json"},
             ),
         )
-        parsed = json.loads(res.text or "{}")
+        parsed = safe_json_loads(safe_text(res))
         if not isinstance(parsed, dict):
             return _fallback_parse(text)
         parsed.setdefault("feedback", {})

@@ -60,10 +60,11 @@ from src.tools.resume_tool import ResumeTool
 from src.core.api_security import validate_all_keys, leaked_key_warning
 from src.services.predictor import PredictorService
 from src.models.local_path import OllamaClient
+from src.core.safe_utils import safe_text
 from src.core.animations import (
     progress_trail,
     thinking_cascade, response_reveal, stream_panel,
-    status_ticker, decrypt_reveal_banner,
+    status_ticker, decrypt_reveal_banner, safe_live,
 )
 
 
@@ -288,6 +289,7 @@ class APEXEngine:
         self.sync_manager = SovereignSync()
         self.groq_client = GroqClient()
         self.hooks = HookManager(project_root=os.getcwd())
+        self.parallel_executor.hooks = self.hooks
 
         self.loop = asyncio.get_running_loop()
         self.input_queue = asyncio.Queue()
@@ -367,6 +369,7 @@ class APEXEngine:
             workspace=self.workspace,
             project_root=os.getcwd(),
             genius=self.genius,
+            hooks=self.hooks,
             max_steps=30,
         )
 
@@ -444,8 +447,10 @@ class APEXEngine:
 
         try:
             await engine.hooks.fire("UserPromptSubmit", {"input": user_input, "session_id": engine.session_id})
-            engine.self_evolver.mark_input()
-            engine.knowledge_forge.mark_input()
+            if getattr(engine, "self_evolver", None):
+                engine.self_evolver.mark_input()
+            if getattr(engine, "knowledge_forge", None):
+                engine.knowledge_forge.mark_input()
 
             if not hasattr(engine, "last_msg_time"):
                 engine.last_msg_time = time.time()
@@ -612,29 +617,30 @@ class APEXEngine:
                             border_style="bright_cyan",
                         )
                         _casual_model = engine.groq_client.model
-                    if engine.voice_enabled:
-                        engine.voice.speak(response)
+                    if engine.voice_enabled and engine.voice:
+                        await engine.voice.speak(response or "")
                     _casual_elapsed = time.time() - engine.last_msg_time
+                    _resp_len = len(response or "")
                     engine.spend_tracker.log_interaction(
                         session_id=engine.session_id,
                         model=_casual_model,
                         tokens_in=len(casual_prompt) // 4,
-                        tokens_out=len(response) // 4,
+                        tokens_out=_resp_len // 4,
                         compute_sec=_casual_elapsed,
                     )
-                    if hasattr(engine, 'predictor'):
+                    if getattr(engine, 'predictor', None):
                         try:
-                            _cost = (len(casual_prompt) // 4 + len(response) // 4) * 0.0000005
+                            _cost = (len(casual_prompt) // 4 + _resp_len // 4) * 0.0000005
                             engine.predictor.record_spend(
                                 _cost,
                                 len(casual_prompt) // 4,
-                                len(response) // 4,
+                                _resp_len // 4,
                                 _casual_model
                             )
                         except Exception:
                             pass
                     await engine.memory_manager.store_interaction(
-                        engine.session_id, user_input, response,
+                        engine.session_id, user_input, response or "",
                         project_name=engine.active_project_name
                     )
                     return True
@@ -659,8 +665,9 @@ class APEXEngine:
             # Direct intercept for executing self-evolution proposals
             low_in = user_input.lower().strip()
             if any(k in low_in for k in ["execute self-evolution", "execute the self-evolution", "apply self-evolution", "apply proposal", "execute proposal", "evolve apply"]):
-                path = engine.self_evolver.proposals_path
-                if path.exists():
+                evolver = getattr(engine, "self_evolver", None)
+                path = evolver.proposals_path if evolver else None
+                if path and path.exists():
                     try:
                         data = json.loads(path.read_text(encoding="utf-8"))
                         if data and data[-1].get("proposals"):
@@ -679,25 +686,25 @@ class APEXEngine:
             except Exception:
                 pass
 
-            if engine.auto_think_enabled and engine.think_partner.client and not engine.economy_mode:
+            if engine.auto_think_enabled and getattr(engine, "think_partner", None) and engine.think_partner.client and not engine.economy_mode:
                 route = await thinking_cascade(
                     engine.think_partner.auto_route(effective_input),
                     phases=["Reading intent", "Classifying mode", "Routing"],
                     console=console,
                     style="bright_magenta",
                 )
-                mode = route["mode"]
+                mode = route.get("mode", "execute") if isinstance(route, dict) else "execute"
                 if mode != "execute":
-                    console.print(f"[dim bright_magenta][auto-think → {mode}  ({route['source']}, ambiguity={route['ambiguity_score']:.2f})][/dim bright_magenta]")
+                    console.print(f"[dim bright_magenta][auto-think → {mode}  ({route.get('source','?')}, ambiguity={route.get('ambiguity_score',0.0):.2f})][/dim bright_magenta]")
 
                 if mode == "cross_question":
                     res = await engine.think_partner.cross_question(effective_input)
                     _render_cross_question(console, res)
-                    if engine.voice_enabled:
+                    if engine.voice_enabled and engine.voice:
                         q_texts = [f"I have some questions to clarify. Interpretation: {res.get('interpretation', '')}."]
                         for q in res.get("questions", []):
                             q_texts.append(q.get("q", ""))
-                        engine.voice.speak(" ".join(q_texts))
+                        await engine.voice.speak(" ".join(q_texts))
                     if res.get("questions"):
                         engine.pending_clarification = {"original_prompt": effective_input}
                         console.print("[dim]Type answers to continue (or any new prompt to abandon clarification).[/dim]")
@@ -724,11 +731,12 @@ class APEXEngine:
                         style="bright_magenta",
                     )
                     title = mode.upper()
-                    console.print(Panel(Markdown(res["output"]), title=title, border_style="bright_magenta"))
-                    console.print(f"[dim]→ {res.get('next_action','')}[/dim]")
-                    if engine.voice_enabled:
-                        engine.voice.speak(res["output"])
-                    await engine.memory_manager.store_interaction(engine.session_id, user_input, res.get("output", ""), project_name=engine.active_project_name)
+                    out_txt = (res or {}).get("output", "") if isinstance(res, dict) else str(res or "")
+                    console.print(Panel(Markdown(out_txt), title=title, border_style="bright_magenta"))
+                    console.print(f"[dim]→ {(res or {}).get('next_action','')}[/dim]")
+                    if engine.voice_enabled and engine.voice:
+                        await engine.voice.speak(out_txt)
+                    await engine.memory_manager.store_interaction(engine.session_id, user_input, out_txt, project_name=engine.active_project_name)
                     return True
 
             emotional_state = apex_state = classification = path = pruned_knowledge = None
@@ -810,8 +818,11 @@ class APEXEngine:
                 file_matches = re.findall(r"[\w\.\-/\\]+\.(?:pdf|png|jpg|jpeg|webp|md|py|txt|json)", user_input)
                 valid_files = [f for f in file_matches if os.path.exists(f)]
                 if classification.get('requires_vision') and not any(f.endswith(('.png', '.jpg', '.jpeg')) for f in valid_files):
-                    await ticker.set("Capturing screen for vision")
-                    valid_files.append(engine.retina.capture_screen())
+                    if getattr(engine, "retina", None):
+                        await ticker.set("Capturing screen for vision")
+                        cap = engine.retina.capture_screen()
+                        if cap:
+                            valid_files.append(cap)
 
             if (
                 engine.auto_swarm_enabled
@@ -838,14 +849,13 @@ class APEXEngine:
                 if skill:
                     plan = skill.plan_template
 
-            if path == "fast_path" and not plan:
+            if path in ("fast_path", "local_path") and not plan:
+                use_local = path == "local_path" or os.getenv("APEX_OFFLINE", "0") == "1"
                 async with status_ticker(console, style="cyan") as ticker:
-                    await ticker.set("Frugal query (economy fast-path)")
+                    await ticker.set("Local sovereign query" if use_local else "Frugal query (economy fast-path)")
                     context = await engine.memory_manager.get_relevant_context(
                         user_input, engine.session_id, project_name=active_proj.name if active_proj else None
                     )
-                    # Include project directives if prefetch is active (same shape as thinking path)
-                    _tp_is_offline = os.getenv("APEX_OFFLINE", "0") == "1"
                     _proj_ctx = ""
                     if active_proj:
                         _proj_ctx = (
@@ -854,23 +864,23 @@ class APEXEngine:
                             f"{directives_block}\n"
                         )
                     _casual_prompt = f"{_proj_ctx}{context}\n\nUser: {user_input}"
-                    if _tp_is_offline:
-                        response = engine.ollama_client.get_completion(_casual_prompt)
+                    if use_local and getattr(engine, "ollama_client", None):
+                        response = await asyncio.to_thread(engine.ollama_client.get_completion, _casual_prompt) or ""
                         _casual_model = engine.ollama_client.llm_model
                     else:
-                        response = engine.groq_client.get_completion(_casual_prompt)
+                        response = await asyncio.to_thread(engine.groq_client.get_completion, _casual_prompt) or ""
                         _casual_model = engine.groq_client.model
-                    engine.assembler.render_final_response(user_input, response, project=active_proj, vitals=vitals)
-                    if engine.voice_enabled:
-                        engine.voice.speak(response)
-                    await engine.memory_manager.store_interaction(engine.session_id, user_input, response, project_name=engine.active_project_name)
-                    return True
+                engine.assembler.render_final_response(user_input, response, project=active_proj, vitals=vitals)
+                if engine.voice_enabled and engine.voice:
+                    await engine.voice.speak(response)
+                await engine.memory_manager.store_interaction(engine.session_id, user_input, response, project_name=engine.active_project_name)
+                return True
 
             if path == "thinking_path" or plan:
                 t0 = time.time()
                 if not plan:
                     compass_ctx = prefetch_results.get("compass") if prefetch_results else None
-                    if not compass_ctx:
+                    if not compass_ctx and getattr(engine, "code_compass", None):
                         if not engine.code_compass.index:
                             engine.code_compass.build()
                         compass_ctx = engine.code_compass.context_for_query(user_input, max_files=5)
@@ -891,25 +901,22 @@ class APEXEngine:
                         f"\nUser Query: {user_input}\n"
                     )
 
-                    async with status_ticker(console, style="yellow") as ticker:
-                        await ticker.set("Decomposing goal")
-                        # Mock check or direct thinking_path call
-                        if engine.gemini_client:
-                            plan = await thinking_cascade(
-                                engine.gemini_client.generate_plan(
-                                    user_input,
-                                    engine.session_id,
-                                    file_paths=valid_files,
-                                    personality_prompt=apex_state,
-                                    directives=directives,
-                                    knowledge_context=pruned_knowledge,
-                                    compass_context=compass_ctx,
-                                    skip_internal_context=_has_prefetch,
-                                ),
-                                phases=["Mapping codebase", "Decomposing goal", "Building task DAG", "Selecting tools"],
-                                console=console,
-                                style="gold1",
-                            )
+                    if engine.gemini_client:
+                        plan = await thinking_cascade(
+                            engine.gemini_client.generate_plan(
+                                user_input,
+                                engine.session_id,
+                                file_paths=valid_files,
+                                personality_prompt=apex_state,
+                                directives=directives,
+                                knowledge_context=pruned_knowledge,
+                                compass_context=compass_ctx,
+                                skip_internal_context=_has_prefetch,
+                            ),
+                            phases=["Mapping codebase", "Decomposing goal", "Building task DAG", "Selecting tools"],
+                            console=console,
+                            style="gold1",
+                        )
 
                 if plan and plan.summary and "SECURITY_ALERT:GEMINI_KEY_LEAKED" in plan.summary:
                     from src.core.api_security import leaked_key_warning
@@ -940,10 +947,10 @@ class APEXEngine:
                     # Conversational / Q&A response — no tool steps to execute
                     if not has_tasks:
                         await engine.memory_manager.store_interaction(
-                            engine.session_id, user_input, plan.summary, project_name=engine.active_project_name
+                            engine.session_id, user_input, plan.summary or "", project_name=engine.active_project_name
                         )
-                        if engine.voice_enabled:
-                            engine.voice.speak(plan.summary)
+                        if engine.voice_enabled and engine.voice:
+                            await engine.voice.speak(plan.summary or "")
                         return True
 
                     is_coding_task = (classification or {}).get("intent") == "coding" or any(k in user_input.lower() for k in ["code", "implement", "refactor", "write tool", "fix bug"])
@@ -964,7 +971,7 @@ class APEXEngine:
                                 console.print(f"[cyan]Regenerating plan with feedback: '{feedback}'...[/cyan]")
                                 
                                 compass_ctx = prefetch_results.get("compass") if prefetch_results else None
-                                if not compass_ctx:
+                                if not compass_ctx and getattr(engine, "code_compass", None):
                                     if not engine.code_compass.index:
                                         engine.code_compass.build()
                                     compass_ctx = engine.code_compass.context_for_query(user_input, max_files=5)
@@ -1009,13 +1016,21 @@ class APEXEngine:
                                     )
 
                     # Dispatch plan execution
-                    harness_goal = f"Execute the plan:\n{plan.summary}\nTasks: {', '.join(t.get('tool','') + ':' + t.get('action','') for t in plan.steps)}"
+                    plan_tasks = getattr(plan, "task_plan", None) or getattr(plan, "steps", None) or []
+                    harness_goal = (
+                        f"Execute the plan:\n{plan.summary}\nTasks: "
+                        + ", ".join(
+                            f"{(t.get('tool') if isinstance(t, dict) else getattr(t, 'tool', None)) or 'think'}:"
+                            f"{(t.get('action') if isinstance(t, dict) else getattr(t, 'action', None)) or ''}"
+                            for t in plan_tasks
+                        )
+                    )
                     
                     if (classification or {}).get("intent") == "coding" or any(k in user_input.lower() for k in ["code", "implement", "refactor", "write tool", "fix bug"]):
                         console.print("[dim cyan][auto-harness coding task][/dim cyan]")
                         # Run harness
-                        results = await engine.harness.run(harness_goal)
-                        response = results.get("summary", "Coding task executed.")
+                        results = await engine.harness.run(harness_goal) or {}
+                        response = results.get("summary") or results.get("error") or "Coding task executed."
                         
                         _plan_elapsed = time.time() - t0
                         engine.spend_tracker.log_interaction(
@@ -1049,15 +1064,15 @@ class APEXEngine:
                                 "Write a concise final summary explaining what was accomplished and any notable results."
                             )
                             _tp_is_offline = os.getenv("APEX_OFFLINE", "0") == "1"
-                            if _tp_is_offline:
-                                response = engine.ollama_client.get_completion(synthesis_prompt)
+                            if _tp_is_offline and getattr(engine, "ollama_client", None):
+                                response = await asyncio.to_thread(engine.ollama_client.get_completion, synthesis_prompt) or ""
                                 _plan_model = engine.ollama_client.llm_model
                             else:
-                                response = engine.groq_client.get_completion(synthesis_prompt)
+                                response = await asyncio.to_thread(engine.groq_client.get_completion, synthesis_prompt) or ""
                                 _plan_model = "gemini-3.1-pro"
                             engine.assembler.render_final_response(user_input, response, plan, results, active_proj, vitals)
-                            if engine.voice_enabled:
-                                engine.voice.speak(response)
+                            if engine.voice_enabled and engine.voice:
+                                await engine.voice.speak(response)
                             _plan_elapsed = time.time() - t0
                             engine.spend_tracker.log_interaction(
                                 session_id=engine.session_id,
@@ -1066,7 +1081,7 @@ class APEXEngine:
                                 tokens_out=len(response) // 4,
                                 compute_sec=_plan_elapsed,
                             )
-                            if hasattr(engine, 'predictor'):
+                            if getattr(engine, 'predictor', None):
                                 try:
                                     _cost = (len(user_input) // 4 + len(response) // 4) * 0.0000005
                                     engine.predictor.record_spend(
@@ -1090,10 +1105,10 @@ class APEXEngine:
                             f"Files in workspace ({len(active_proj.file_tree)}): {', '.join(active_proj.file_tree[:40])}\n"
                             f"{directives_block}\n"
                         )
-                    response = engine.groq_client.get_completion(f"{_fallback_proj}{context}\n\nUser: {user_input}")
+                    response = await asyncio.to_thread(engine.groq_client.get_completion, f"{_fallback_proj}{context or ''}\n\nUser: {user_input}") or ""
                     engine.assembler.render_final_response(user_input, response, project=active_proj, vitals=vitals)
-                    if engine.voice_enabled:
-                        engine.voice.speak(response)
+                    if engine.voice_enabled and engine.voice:
+                        await engine.voice.speak(response)
                     await engine.memory_manager.store_interaction(engine.session_id, user_input, response, project_name=engine.active_project_name)
                     return True
 
@@ -1129,19 +1144,21 @@ async def dispatch_swarm(engine, console, goal: str, rounds: int = 1,
     if not res.get("ok"):
         console.print(f"[red]Swarm failed: {res.get('error')}[/red]")
         return res
-    for post in res["transcript"]:
+    for post in res.get("transcript") or []:
         console.print(Panel(
-            Markdown(post["content"][:2000]),
-            title=f"{post['role'].upper()} — {post['agent']}",
+            Markdown(str(post.get("content", ""))[:2000]),
+            title=f"{str(post.get('role', 'agent')).upper()} — {post.get('agent', '?')}",
             border_style="cyan",
         ))
+    artifact_text = res.get("artifact") or ""
+    roster_list = res.get("roster") or []
     console.print(Panel(
-        Markdown(res["artifact"]),
-        title=f"SWARM SYNTHESIS — roster: {', '.join(res['roster'])}",
+        Markdown(artifact_text),
+        title=f"SWARM SYNTHESIS — roster: {', '.join(roster_list)}",
         border_style="bright_blue",
     ))
     await engine.memory_manager.store_interaction(
-        engine.session_id, f"[auto-swarm:{trigger}] {goal}", res["artifact"],
+        engine.session_id, f"[auto-swarm:{trigger}] {goal}", artifact_text,
         project_name=engine.active_project_name
     )
     return res
@@ -1214,7 +1231,11 @@ async def dispatch_harness(engine, console, goal: str,
                     test_summary = parsed
         
         if test_summary:
-            body += f"\n\n[bold cyan]Tests Run:[/bold cyan] {test_summary['total']} | [bold green]Passed:[/bold green] {test_summary['passed']} | [bold red]Failed:[/bold red] {test_summary['failed']}"
+            body += (
+                f"\n\n[bold cyan]Tests Run:[/bold cyan] {test_summary.get('total', 0)} | "
+                f"[bold green]Passed:[/bold green] {test_summary.get('passed', 0)} | "
+                f"[bold red]Failed:[/bold red] {test_summary.get('failed', 0)}"
+            )
 
         # Get line diff stats using git diff HEAD
         import subprocess
@@ -1334,7 +1355,7 @@ async def check_proactive_briefing(console, briefing_agent, flow_active: bool):
     today = time.strftime("%Y-%m-%d")
     os.makedirs(os.path.dirname(last_run_file), exist_ok=True)
     if not os.path.exists(last_run_file) or open(last_run_file).read().strip() != today:
-        with Live(Spinner("aesthetic", text="Compiling strategy...", style="gold1"), refresh_per_second=10, transient=True):
+        with safe_live(Spinner("aesthetic", text="Compiling strategy...", style="gold1"), console=console, refresh_per_second=10, transient=True):
             report = await briefing_agent.generate_briefing()
         console.print(Panel(report.suggested_strategy, title="MORNING BRIEFING", border_style="gold1"))
         with open(last_run_file, "w") as f:
@@ -1518,7 +1539,10 @@ async def cmd_compact(engine):
             model="gemini-3.8-flash",
             contents=f"Summarize this conversation into 5 bullets capturing decisions, open threads, and key facts:\n\n{history_str}",
         )
-        summary = res.text.strip()
+        summary = safe_text(res)
+        if not summary:
+            engine.console.print("[red]Compaction failed: empty model response.[/red]")
+            return
         await engine.memory_manager.clear_session_history(engine.session_id)
         from src.core.models import MemoryEntry
         await engine.memory_manager.redis.add_to_history(
@@ -1659,7 +1683,7 @@ async def cmd_web(engine, query: str):
     if not query.strip():
         engine.console.print("[red]Usage: /web <query>[/red]")
         return
-    with Live(Spinner("dots", text=f"Searching: {query}", style="cyan"), refresh_per_second=10, transient=True):
+    with safe_live(Spinner("dots", text=f"Searching: {query}", style="cyan"), console=engine.console, refresh_per_second=10, transient=True):
         data = await engine.parallel_executor.web_search.asearch(query)
     if not data.get("success"):
         engine.console.print(f"[red]{data.get('error')}[/red]")
@@ -1772,12 +1796,24 @@ def _render_cross_question(console, res: dict):
     console.print(Panel("\n".join(lines), title="CROSS-QUESTION", border_style="bright_magenta"))
 
 
-async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
+async def handle_slash(engine, cmd_line: str, skills_dir: str) -> Optional[bool]:
     """
     Returns True if the slash command was handled (caller should `continue`).
-    Returns False on /exit (caller should break).
+    Returns False/None on /exit (caller should break).
     """
+    try:
+        return await _handle_slash_inner(engine, cmd_line, skills_dir)
+    except Exception as e:
+        console = getattr(engine, "console", None)
+        if console:
+            console.print(f"[red]Slash command failed: {e}[/red]")
+        return True
+
+
+async def _handle_slash_inner(engine, cmd_line: str, skills_dir: str) -> Optional[bool]:
     parts = cmd_line.strip().split()
+    if not parts:
+        return True
     cmd = parts[0].lower()
     args = parts[1:]
     console = engine.console
@@ -1948,63 +1984,85 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
         if not args:
             console.print("[yellow]Usage: /think <prompt>[/yellow]")
             return True
+        if not getattr(engine, "think_partner", None):
+            console.print("[red]Think Partner unavailable.[/red]")
+            return True
         prompt_text = " ".join(args)
-        with Live(Spinner("dots", text="Cross-questioning...", style="bright_magenta"), refresh_per_second=10, transient=True):
+        with safe_live(Spinner("dots", text="Cross-questioning...", style="bright_magenta"), console=console, refresh_per_second=10, transient=True):
             res = await engine.think_partner.cross_question(prompt_text)
-        _render_cross_question(console, res)
+        _render_cross_question(console, res or {})
         return True
     if cmd == "/architect":
         if not args:
             console.print("[yellow]Usage: /architect <idea>  OR  /architect <idea> | <your-architecture>[/yellow]")
+            return True
+        if not getattr(engine, "think_partner", None):
+            console.print("[red]Think Partner unavailable.[/red]")
             return True
         full = " ".join(args)
         if "|" in full:
             idea, user_arch = (s.strip() for s in full.split("|", 1))
         else:
             idea, user_arch = full, ""
-        with Live(Spinner("dots", text="Architecting...", style="bright_magenta"), refresh_per_second=10, transient=True):
+        with safe_live(Spinner("dots", text="Architecting...", style="bright_magenta"), console=console, refresh_per_second=10, transient=True):
             res = await engine.think_partner.architect(idea, user_architecture=user_arch)
-        console.print(Panel(Markdown(res["output"]), title="ARCHITECT", border_style="bright_magenta"))
-        console.print(f"[dim]→ {res['next_action']}[/dim]")
+        res = res or {}
+        console.print(Panel(Markdown(res.get("output") or "(no output)"), title="ARCHITECT", border_style="bright_magenta"))
+        console.print(f"[dim]→ {res.get('next_action', '')}[/dim]")
         return True
     if cmd == "/debate":
         if not args:
             console.print("[yellow]Usage: /debate <claim>[/yellow]")
             return True
+        if not getattr(engine, "think_partner", None):
+            console.print("[red]Think Partner unavailable.[/red]")
+            return True
         claim = " ".join(args)
-        with Live(Spinner("dots", text="Steelmanning the opposite...", style="bright_magenta"), refresh_per_second=10, transient=True):
+        with safe_live(Spinner("dots", text="Steelmanning the opposite...", style="bright_magenta"), console=console, refresh_per_second=10, transient=True):
             res = await engine.think_partner.debate(claim)
-        console.print(Panel(Markdown(res["output"]), title="DEBATE", border_style="bright_magenta"))
-        console.print(f"[dim]→ {res['next_action']}[/dim]")
+        res = res or {}
+        console.print(Panel(Markdown(res.get("output") or "(no output)"), title="DEBATE", border_style="bright_magenta"))
+        console.print(f"[dim]→ {res.get('next_action', '')}[/dim]")
         return True
     if cmd == "/brainstorm":
         if not args:
             console.print("[yellow]Usage: /brainstorm <topic>[/yellow]")
             return True
+        if not getattr(engine, "think_partner", None):
+            console.print("[red]Think Partner unavailable.[/red]")
+            return True
         topic = " ".join(args)
-        with Live(Spinner("dots", text="Diverging across mental models...", style="bright_magenta"), refresh_per_second=10, transient=True):
+        with safe_live(Spinner("dots", text="Diverging across mental models...", style="bright_magenta"), console=console, refresh_per_second=10, transient=True):
             res = await engine.think_partner.brainstorm(topic)
-        console.print(Panel(Markdown(res["output"]), title="BRAINSTORM", border_style="bright_magenta"))
-        console.print(f"[dim]→ {res['next_action']}[/dim]")
+        res = res or {}
+        console.print(Panel(Markdown(res.get("output") or "(no output)"), title="BRAINSTORM", border_style="bright_magenta"))
+        console.print(f"[dim]→ {res.get('next_action', '')}[/dim]")
         return True
     if cmd == "/teach":
         if not args:
             console.print("[yellow]Usage: /teach <topic>[/yellow]")
             return True
+        if not getattr(engine, "think_partner", None):
+            console.print("[red]Think Partner unavailable.[/red]")
+            return True
         topic = " ".join(args)
-        with Live(Spinner("dots", text="Layering explanation...", style="bright_magenta"), refresh_per_second=10, transient=True):
+        with safe_live(Spinner("dots", text="Layering explanation...", style="bright_magenta"), console=console, refresh_per_second=10, transient=True):
             res = await engine.think_partner.teach(topic)
-        console.print(Panel(Markdown(res["output"]), title="TEACH", border_style="bright_magenta"))
-        console.print(f"[dim]→ {res['next_action']}[/dim]")
+        res = res or {}
+        console.print(Panel(Markdown(res.get("output") or "(no output)"), title="TEACH", border_style="bright_magenta"))
+        console.print(f"[dim]→ {res.get('next_action', '')}[/dim]")
         return True
     if cmd == "/intent":
         if not args:
             console.print("[yellow]Usage: /intent <prompt>[/yellow]")
             return True
+        if not getattr(engine, "think_partner", None):
+            console.print("[red]Think Partner unavailable.[/red]")
+            return True
         prompt_text = " ".join(args)
-        with Live(Spinner("dots", text="Decomposing intent...", style="bright_magenta"), refresh_per_second=10, transient=True):
+        with safe_live(Spinner("dots", text="Decomposing intent...", style="bright_magenta"), console=console, refresh_per_second=10, transient=True):
             res = await engine.think_partner.extract_intent(prompt_text)
-        console.print(Panel(json.dumps(res, indent=2), title="INTENT", border_style="bright_magenta"))
+        console.print(Panel(json.dumps(res or {}, indent=2), title="INTENT", border_style="bright_magenta"))
         return True
     if cmd == "/swarm":
         if not args:
@@ -2024,6 +2082,9 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
         )
         return True
     if cmd == "/evolve":
+        if not getattr(engine, "self_evolver", None):
+            console.print("[red]Self-evolver unavailable.[/red]")
+            return True
         auto = bool(args) and args[0] == "auto"
         result = await thinking_cascade(
             engine.self_evolver.run_cycle(auto_provision=auto),
@@ -2031,8 +2092,9 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             console=console,
             style="magenta",
         )
+        result = result or {}
         if "skipped" in result:
-            console.print(f"[yellow]Cycle skipped: {result['skipped']}[/yellow]")
+            console.print(f"[yellow]Cycle skipped: {result.get('skipped')}[/yellow]")
             return True
         proposals = result.get("proposals", [])
         if proposals:
@@ -2048,6 +2110,9 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             console.print("[dim]No proposals generated this cycle.[/dim]")
         return True
     if cmd == "/proposals":
+        if not getattr(engine, "self_evolver", None):
+            console.print("[red]Self-evolver unavailable.[/red]")
+            return True
         path = engine.self_evolver.proposals_path
         if not path.exists():
             console.print("[dim]No proposals stored yet. Run /evolve first.[/dim]")
@@ -2063,14 +2128,17 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             console.print(f"[red]Failed to read proposals: {e}[/red]")
         return True
     if cmd == "/analyze":
+        if not getattr(engine, "code_compass", None):
+            console.print("[red]Code Compass unavailable.[/red]")
+            return True
         if not args:
-            with Live(Spinner("dots", text="Building code compass...", style="cyan"), refresh_per_second=10, transient=True):
+            with safe_live(Spinner("dots", text="Building code compass...", style="cyan"), console=console, refresh_per_second=10, transient=True):
                 engine.code_compass.build()
             s = engine.code_compass.summary()
             console.print(Panel(
-                f"Files: {s['files']} | Classes: {s['classes']} | Functions: {s['functions']} | LoC: {s['lines_of_code']}\n"
-                f"Compression: {s['compression_ratio']*100:.1f}% of raw size\n"
-                f"Estimated token savings: ~{s['approx_token_savings']:,}",
+                f"Files: {s.get('files', 0)} | Classes: {s.get('classes', 0)} | Functions: {s.get('functions', 0)} | LoC: {s.get('lines_of_code', 0)}\n"
+                f"Compression: {s.get('compression_ratio', 0)*100:.1f}% of raw size\n"
+                f"Estimated token savings: ~{s.get('approx_token_savings', 0):,}",
                 title="CODE COMPASS", border_style="cyan"
             ))
         else:
@@ -2091,27 +2159,35 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             console.print(table)
         return True
     if cmd == "/map-stats":
+        if not getattr(engine, "code_compass", None):
+            console.print("[red]Code Compass unavailable.[/red]")
+            return True
         if not engine.code_compass.index:
             engine.code_compass.build()
         s = engine.code_compass.summary()
         console.print(Panel(json.dumps(s, indent=2), title="CODE COMPASS STATS", border_style="cyan"))
         return True
     if cmd == "/forge":
+        forge = getattr(engine, "knowledge_forge", None)
+        if not forge:
+            console.print("[red]Knowledge Forge unavailable.[/red]")
+            return True
         sub = args[0].lower() if args else "full"
-        forge = engine.knowledge_forge
         if sub == "full":
-            with Live(Spinner("dots", text="Forge cycle running...", style="bright_cyan"), refresh_per_second=10, transient=True):
+            with safe_live(Spinner("dots", text="Forge cycle running...", style="bright_cyan"), console=console, refresh_per_second=10, transient=True):
                 res = await forge.run_full_cycle(do_bench=True)
+            res = res or {}
             if "skipped" in res:
-                console.print(f"[yellow]Forge skipped: {res['skipped']}[/yellow]")
+                console.print(f"[yellow]Forge skipped: {res.get('skipped')}[/yellow]")
                 return True
             summary = forge._load_state().get("last_summary", {})
             console.print(Panel(json.dumps(summary, indent=2), title="FORGE CYCLE", border_style="bright_cyan"))
             return True
         if sub == "papers":
-            with Live(Spinner("dots", text="Scanning arxiv...", style="bright_cyan"), refresh_per_second=10, transient=True):
+            with safe_live(Spinner("dots", text="Scanning arxiv...", style="bright_cyan"), console=console, refresh_per_second=10, transient=True):
                 res = await forge.run_papers()
-            tbl = Table(title=f"PAPERS — {res['applicable_count']}/{res['new_count']} applicable", border_style="bright_cyan")
+            res = res or {}
+            tbl = Table(title=f"PAPERS — {res.get('applicable_count', 0)}/{res.get('new_count', 0)} applicable", border_style="bright_cyan")
             tbl.add_column("Score", style="bold")
             tbl.add_column("Cat")
             tbl.add_column("Title")
@@ -2122,9 +2198,10 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             console.print(tbl)
             return True
         if sub == "ecosystem":
-            with Live(Spinner("dots", text="Scanning ecosystem...", style="bright_cyan"), refresh_per_second=10, transient=True):
+            with safe_live(Spinner("dots", text="Scanning ecosystem...", style="bright_cyan"), console=console, refresh_per_second=10, transient=True):
                 res = await forge.run_ecosystem()
-            tbl = Table(title=f"ECOSYSTEM — {res['applicable_count']}/{res['new_count']} applicable", border_style="bright_cyan")
+            res = res or {}
+            tbl = Table(title=f"ECOSYSTEM — {res.get('applicable_count', 0)}/{res.get('new_count', 0)} applicable", border_style="bright_cyan")
             tbl.add_column("Rel", style="bold")
             tbl.add_column("Source")
             tbl.add_column("Title")
@@ -2134,8 +2211,9 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             console.print(tbl)
             return True
         if sub == "synth":
-            with Live(Spinner("dots", text="Synthesizing proposals...", style="magenta"), refresh_per_second=10, transient=True):
+            with safe_live(Spinner("dots", text="Synthesizing proposals...", style="magenta"), console=console, refresh_per_second=10, transient=True):
                 res = await forge.run_synthesis()
+            res = res or {}
             tbl = Table(title=f"NEW PROPOSALS ({res.get('added', 0)} added, {res.get('total_queued', 0)} queued)", border_style="magenta")
             tbl.add_column("ID", style="dim")
             tbl.add_column("Pri", style="bold")
@@ -2147,8 +2225,9 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             console.print(tbl)
             return True
         if sub == "bench":
-            with Live(Spinner("dots", text="Running self-benchmark...", style="green"), refresh_per_second=10, transient=True):
+            with safe_live(Spinner("dots", text="Running self-benchmark...", style="green"), console=console, refresh_per_second=10, transient=True):
                 res = await forge.run_bench()
+            res = res or {}
             console.print(Panel(json.dumps(res.get("summary", {}), indent=2), title="BENCH SUMMARY", border_style="green"))
             reg = res.get("regression_check", {})
             if reg.get("regression"):
@@ -2186,8 +2265,9 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             if not Confirm.ask(f"[bold red]Apply proposal {pid} ({mode_label}, bench-gated rollback)?[/bold red]", default=False):
                 console.print("[dim]Aborted.[/dim]")
                 return True
-            with Live(Spinner("dots", text=f"Applying {pid} ({mode_label})...", style="magenta"), refresh_per_second=10, transient=True):
+            with safe_live(Spinner("dots", text=f"Applying {pid} ({mode_label})...", style="magenta"), console=console, refresh_per_second=10, transient=True):
                 res = await forge.apply_proposal(pid, gate_with_bench=True, use_diff=use_diff)
+            res = res or {}
             if res.get("ok"):
                 console.print(Panel(json.dumps(res, indent=2)[:2000], title=f"APPLIED {pid}", border_style="green"))
             else:
@@ -2195,10 +2275,11 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             return True
         if sub == "backfill":
             days = int(args[1]) if len(args) >= 2 and args[1].isdigit() else 7
-            with Live(Spinner("dots", text=f"arxiv backfill ({days}d)...", style="bright_cyan"), refresh_per_second=10, transient=True):
+            with safe_live(Spinner("dots", text=f"arxiv backfill ({days}d)...", style="bright_cyan"), console=console, refresh_per_second=10, transient=True):
                 res = await forge.run_backfill(days=days)
+            res = res or {}
             console.print(Panel(
-                f"Days: {days} | New: {res['new_count']} | Applicable: {res['applicable_count']}",
+                f"Days: {days} | New: {res.get('new_count', 0)} | Applicable: {res.get('applicable_count', 0)}",
                 title="ARXIV BACKFILL", border_style="bright_cyan",
             ))
             return True
@@ -2208,9 +2289,9 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             if not Confirm.ask(f"[bold red]Restore backup for {pid}?[/bold red]", default=False):
                 console.print("[dim]Aborted.[/dim]")
                 return True
-            res = forge.applier.restore_backup(pid, ts=ts)
+            res = forge.applier.restore_backup(pid, ts=ts) or {}
             if res.get("ok"):
-                console.print(f"[green]Restored {len(res['restored'])} file(s) from {res['from_ts']}[/green]")
+                console.print(f"[green]Restored {len(res.get('restored', []))} file(s) from {res.get('from_ts', '?')}[/green]")
             else:
                 console.print(f"[red]Undo failed: {res.get('error')}[/red]")
             return True
@@ -2344,21 +2425,30 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
         await cmd_todos(engine, [])
         return True
     if cmd == "/mcp":
+        if not getattr(engine, "mcp_client", None):
+            console.print("[red]MCP client unavailable.[/red]")
+            return True
         sub = args[0] if args else "list"
-        if sub == "connect" and len(args) >= 3:
-            res = await engine.mcp_client.connect(args[1], args[2], args[3:] if len(args) > 3 else [])
-            console.print(f"[green]{res.get('output', res.get('error'))}[/green]")
+        if sub == "connect":
+            if len(args) < 3:
+                console.print("[yellow]Usage: /mcp connect <name> <command> [args...][/yellow]")
+                return True
+            res = await engine.mcp_client.connect(args[1], args[2], args[3:] if len(args) > 3 else []) or {}
+            console.print(f"[green]{res.get('output', res.get('error', 'done'))}[/green]")
         elif sub == "list":
-            servers = list(engine.mcp_client.sessions.keys())
+            servers = list((engine.mcp_client.sessions or {}).keys())
             console.print("[cyan]Connected MCP servers:[/cyan]")
             for s in servers:
                 console.print(f"  • {s}")
             if not servers:
                 console.print("[dim]  (none)[/dim]")
-        elif sub == "tools" and len(args) >= 2:
-            tools = await engine.mcp_client.list_tools(args[1])
+        elif sub == "tools":
+            if len(args) < 2:
+                console.print("[yellow]Usage: /mcp tools <server_name>[/yellow]")
+                return True
+            tools = await engine.mcp_client.list_tools(args[1]) or []
             for t in tools:
-                console.print(f"  - [bold]{t['name']}[/bold]: {t['description']}")
+                console.print(f"  - [bold]{t.get('name', '?')}[/bold]: {t.get('description', '')}")
         return True
     if cmd == "/policy":
         policy = engine.parallel_executor.safety_guard.policy
@@ -2389,16 +2479,17 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
         return True
     if cmd == "/index-codebase":
         rebuild = "--rebuild" in args
-        with Live(Spinner("dots", text="Indexing codebase to ChromaDB...", style="cyan"), refresh_per_second=10, transient=True):
+        with safe_live(Spinner("dots", text="Indexing codebase to ChromaDB...", style="cyan"), console=console, refresh_per_second=10, transient=True):
             stats = await engine.codebase_indexer.index_codebase(rebuild=rebuild)
+        stats = stats or {}
         if "error" in stats:
             console.print(f"[red]Indexing failed: {stats['error']}[/red]")
         else:
             console.print(f"[bold green]✓ CODEBASE INDEXED[/bold green]")
             console.print(
-                f"  Scanned: {stats['scanned']} | Skipped: {stats['skipped']} | "
-                f"Indexed: {stats['indexed']} | Chunks Added: {stats['chunks_added']} | "
-                f"Chunks Deleted: {stats['chunks_deleted']}"
+                f"  Scanned: {stats.get('scanned', 0)} | Skipped: {stats.get('skipped', 0)} | "
+                f"Indexed: {stats.get('indexed', 0)} | Chunks Added: {stats.get('chunks_added', 0)} | "
+                f"Chunks Deleted: {stats.get('chunks_deleted', 0)}"
             )
         return True
     if cmd == "/search-codebase":
@@ -2406,7 +2497,7 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             console.print("[red]Usage: /search-codebase <query>[/red]")
             return True
         query = " ".join(args)
-        with Live(Spinner("dots", text=f"Searching codebase for: {query}...", style="cyan"), refresh_per_second=10, transient=True):
+        with safe_live(Spinner("dots", text=f"Searching codebase for: {query}...", style="cyan"), console=console, refresh_per_second=10, transient=True):
             hits = await engine.codebase_indexer.search(query, limit=5)
         if not hits:
             console.print(f"[yellow]No matches found for '{query}'[/yellow]")
@@ -2425,7 +2516,7 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             level = int(args[0]) if args and args[0].isdigit() else 3
         except Exception:
             level = 3
-        with Live(Spinner("dots", text="Generating Repository Map...", style="magenta"), refresh_per_second=10, transient=True):
+        with safe_live(Spinner("dots", text="Generating Repository Map...", style="magenta"), console=console, refresh_per_second=10, transient=True):
             repomap = engine.repo_map_generator.save_map(level=level)
         console.print(f"[bold green]✓ REPOSITORY MAP EXPORTED: .apex/repo_map.txt[/bold green]")
         lines = repomap.splitlines()
@@ -2443,25 +2534,31 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
         if not prompt:
             console.print("[red]Usage: /raphael <prompt>[/red]")
             return True
+        if not getattr(engine, "raphael", None):
+            console.print("[red]Raphael engine unavailable.[/red]")
+            return True
         result = await thinking_cascade(
             engine.raphael.analyze(prompt),
             phases=["Appraising intent", "Evaluating strengths", "Detecting flaws", "Surfacing blind spots", "Deriving Raphael insight"],
             console=console,
             style="bright_magenta",
         )
-        _render_genius(console, result, terse=False)
+        _render_genius(console, result or {}, terse=False)
         return True
     if cmd == "/critique":
         prompt = " ".join(args).strip()
         if not prompt:
             console.print("[red]Usage: /critique <prompt>[/red]")
             return True
+        if not getattr(engine, "genius", None):
+            console.print("[red]Genius engine unavailable.[/red]")
+            return True
         result = await thinking_cascade(
             engine.genius.critique_only(prompt),
             phases=["Auditing assumptions", "Scoring right vs wrong"],
             console=console,
             style="magenta",
-        )
+        ) or {}
         body_lines = []
         right = result.get("right", []) or []
         wrong = result.get("wrong", []) or []
@@ -2472,7 +2569,7 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             body_lines.append("\n[bold red]✗ WRONG[/bold red]")
             body_lines += [f"  • {x}" for x in wrong]
         if result.get("one_liner"):
-            body_lines.append(f"\n[italic gold1]“{result['one_liner']}”[/italic gold1]")
+            body_lines.append(f"\n[italic gold1]“{result.get('one_liner')}”[/italic gold1]")
         console.print(Panel("\n".join(body_lines) or "(no critique)",
                             title="CRITIQUE", border_style="magenta"))
         return True
@@ -2481,12 +2578,15 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
         if not prompt:
             console.print("[red]Usage: /blindspot <prompt>[/red]")
             return True
+        if not getattr(engine, "genius", None):
+            console.print("[red]Genius engine unavailable.[/red]")
+            return True
         result = await thinking_cascade(
             engine.genius.blindspots_only(prompt),
             phases=["Scanning second-order effects", "Mapping blind spots", "Ranking next steps"],
             console=console,
             style="yellow",
-        )
+        ) or {}
         body = []
         bs = result.get("blind_spots", []) or []
         action = result.get("action", []) or []
@@ -2495,12 +2595,15 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             body += [f"  ! {x}" for x in bs]
         if action:
             body.append("\n[bold cyan]NEXT STEPS[/bold cyan]")
-            for a in action:
-                body.append(f"  {a.get('rank','?')}. {a.get('step','')}")
-                if a.get("rationale"):
-                    body.append(f"     [dim]{a['rationale']}[/dim]")
+            for idx, a in enumerate(action, 1):
+                if isinstance(a, dict):
+                    body.append(f"  {a.get('rank', idx)}. {a.get('step', '')}")
+                    if a.get("rationale"):
+                        body.append(f"     [dim]{a['rationale']}[/dim]")
+                else:
+                    body.append(f"  {idx}. {a}")
         if result.get("one_liner"):
-            body.append(f"\n[italic gold1]“{result['one_liner']}”[/italic gold1]")
+            body.append(f"\n[italic gold1]“{result.get('one_liner')}”[/italic gold1]")
         console.print(Panel("\n".join(body) or "(none found)",
                             title="BLIND SPOTS", border_style="yellow"))
         return True
@@ -2684,12 +2787,12 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
         except Exception as e:
             console.print(f"[red]Resume error: {e}[/red]")
             return True
-        if not result.get("success"):
-            console.print(Panel(f"[red]{result.get('error','failed')}[/red]",
+        if not (result or {}).get("success"):
+            console.print(Panel(f"[red]{(result or {}).get('error','failed')}[/red]",
                                 title="RESUME", border_style="red"))
             return True
         fb = result.get("feedback", {}) or {}
-        body = [f"[bold green]✓ PDF generated:[/bold green] {result['pdf']}\n"]
+        body = [f"[bold green]✓ PDF generated:[/bold green] {result.get('pdf', '?')}\n"]
         if fb.get("strong"):
             body.append("[bold green]✓ Strengths[/bold green]")
             body += [f"  • {x}" for x in fb["strong"]]
@@ -2758,8 +2861,8 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             console.print("[red]Usage: /fetch <url>[/red]")
             return True
         url = " ".join(args).strip()
-        with Live(Spinner("dots", text=f"Fetching {url}", style="cyan"),
-                  refresh_per_second=10, transient=True):
+        with safe_live(Spinner("dots", text=f"Fetching {url}", style="cyan"),
+                  console=console, refresh_per_second=10, transient=True):
             data = await engine.parallel_executor.web_fetch.afetch(url)
         if not data.get("success"):
             console.print(f"[red]{data.get('error','fetch failed')}[/red]")
@@ -2891,7 +2994,10 @@ async def handle_slash(engine, cmd_line: str, skills_dir: str) -> bool:
             console.print(f"[red]Patterns unavailable: {e}[/red]")
             return True
 
-        spend = engine.predictor.get_spend_summary()
+        if not getattr(engine, "predictor", None):
+            console.print("[red]Predictor unavailable.[/red]")
+            return True
+        spend = engine.predictor.get_spend_summary() or {}
         cwd_pred, conf = engine.predictor.predict_next_command(cwd)
 
         tbl = Table(title="APEX PATTERNS DASHBOARD", border_style="bright_cyan")
@@ -2962,8 +3068,8 @@ async def main():
 
     if not engine.ready:
         # Should be already done by now — this is a safety net for slow systems.
-        with Live(Spinner("dots8", text="Syncing 24 layers...", style="gold1"),
-                  refresh_per_second=10, transient=True):
+        with safe_live(Spinner("dots8", text="Syncing 24 layers...", style="gold1"),
+                  console=console, refresh_per_second=10, transient=True):
             await loader_task
         try:
             progress_trail(
@@ -3023,8 +3129,8 @@ async def main():
     if engine.background_loops_enabled:
         # Auto-architecture improvement waits for 20 min of input silence
         # before kicking off. Forge stays at 10 min — paper ingest is cheaper.
-        evolve_task = asyncio.create_task(engine.self_evolver.background_loop(idle_threshold=1200, sleep_interval=60))
-        forge_task = asyncio.create_task(engine.knowledge_forge.background_loop(idle_threshold=600, sleep_interval=120))
+        evolve_task = asyncio.create_task(engine.self_evolver.background_loop(idle_threshold=1200, sleep_interval=60)) if getattr(engine, "self_evolver", None) else asyncio.create_task(asyncio.sleep(0))
+        forge_task = asyncio.create_task(engine.knowledge_forge.background_loop(idle_threshold=600, sleep_interval=120)) if getattr(engine, "knowledge_forge", None) else asyncio.create_task(asyncio.sleep(0))
     else:
         async def _noop():
             return None

@@ -43,12 +43,16 @@ class KnowledgeSynthesizer:
         """
         
         try:
+            from src.core.safe_utils import safe_text, safe_json_loads
             res = self.client.models.generate_content(
                 model=self.model_id,
                 contents=prompt,
                 config={'response_mime_type': 'application/json'}
             )
-            return KnowledgeArtifact(**json.loads(res.text))
+            data_obj = safe_json_loads(safe_text(res))
+            if not isinstance(data_obj, dict):
+                raise ValueError("Invalid JSON response from research synthesizer")
+            return KnowledgeArtifact(**data_obj)
         except Exception as e:
             return KnowledgeArtifact(
                 topic=topic,

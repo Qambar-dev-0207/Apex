@@ -98,7 +98,10 @@ class EmotionalCore:
                 contents=prompt,
                 config={'response_mime_type': 'application/json'}
             )
-            data = json.loads(res.text)
+            from src.core.safe_utils import safe_text, safe_json_loads
+            data = safe_json_loads(safe_text(res), default={})
+            if not isinstance(data, dict):
+                data = {}
             state = EmotionalState(
                 sentiment=data.get('sentiment', 'neutral'),
                 cognitive_load=data.get('cognitive_load', 'low'),

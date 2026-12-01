@@ -184,7 +184,8 @@ class SelfBenchmark:
                 temperature=0.1,
                 max_tokens=900,
             )
-            return res.choices[0].message.content or ""
+            from src.core.safe_utils import safe_choice_content
+            return safe_choice_content(res)
         except Exception as e:
             self._log(f"groq {model} fail: {e}", level="warn")
             return ""

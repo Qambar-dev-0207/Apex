@@ -148,7 +148,7 @@ class RedisManager:
         if self.is_active:
             try:
                 keys = await self.client.keys("apex:session:*")
-                return [k.split(":", 2)[2] for k in keys]
+                return [k.split(":", 2)[2] for k in keys if k.count(":") >= 2]
             except Exception as e:
                 self._on_fail("list_session_ids", e)
         return list(self._local_sessions.keys())

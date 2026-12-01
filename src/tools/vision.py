@@ -20,6 +20,7 @@ from datetime import datetime
 from typing import Optional, List, Dict, Any
 
 from dotenv import load_dotenv
+from src.core.safe_utils import safe_text, safe_running_loop
 
 try:
     from PIL import Image
@@ -146,7 +147,7 @@ class RetinaTool:
         if not pytesseract or not Image:
             return None
         try:
-            loop = asyncio.get_event_loop()
+            loop = safe_running_loop()
             
             def _ocr():
                 try:
@@ -190,7 +191,7 @@ class RetinaTool:
                             f"Answer this prompt using that text:\n{prompt}\n\n"
                             f"OCR Text:\n{ocr_text}"
                         )
-                        loop = asyncio.get_event_loop()
+                        loop = safe_running_loop()
                         res = await loop.run_in_executor(
                             None,
                             lambda: client.models.generate_content(
@@ -198,7 +199,7 @@ class RetinaTool:
                                 contents=instruction,
                             ),
                         )
-                        return (res.text or "").strip()
+                        return safe_text(res)
                     except Exception:
                         pass # Fall through to multimodal on API failure
 
@@ -216,7 +217,7 @@ class RetinaTool:
                 "text content, UI elements, code, diagrams, errors. "
                 "Be precise and concise."
             )
-            loop = asyncio.get_event_loop()
+            loop = safe_running_loop()
             res = await loop.run_in_executor(
                 None,
                 lambda: client.models.generate_content(
@@ -227,7 +228,7 @@ class RetinaTool:
                     ],
                 ),
             )
-            return (res.text or "").strip()
+            return safe_text(res)
         except Exception as e:
             return f"[image describe error: {e}]"
 
@@ -310,7 +311,7 @@ class RetinaTool:
                 "a bulleted timeline of key moments."
             )
             parts.append(instruction)
-            loop = asyncio.get_event_loop()
+            loop = safe_running_loop()
             res = await loop.run_in_executor(
                 None,
                 lambda: client.models.generate_content(
@@ -318,7 +319,7 @@ class RetinaTool:
                     contents=parts,
                 ),
             )
-            return (res.text or "").strip()
+            return safe_text(res)
         except Exception as e:
             return f"[video describe error: {e}]"
 
@@ -335,7 +336,7 @@ class RetinaTool:
             return "[audio: groq package missing]"
         try:
             client = Groq(api_key=api_key)
-            loop = asyncio.get_event_loop()
+            loop = safe_running_loop()
 
             def _do():
                 with open(path, "rb") as f:

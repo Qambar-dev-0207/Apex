@@ -338,8 +338,10 @@ Output valid JSON for an ExecutionPlan:
                     contents=prompt,
                     config={"response_mime_type": "application/json"}
                 )
-                data = json.loads(resp.text)
-                evolved_plan = ExecutionPlan.model_validate(data)
+                from src.core.safe_utils import safe_text, safe_json_loads
+                data = safe_json_loads(safe_text(resp))
+                if isinstance(data, dict):
+                    evolved_plan = ExecutionPlan.model_validate(data)
             except Exception:
                 pass
 

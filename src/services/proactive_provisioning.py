@@ -54,13 +54,16 @@ class AutoProvisioner:
         """
         
         try:
+            from src.core.safe_utils import safe_text, safe_json_loads
             res = self.client.models.generate_content(
                 model=self.model_id,
                 contents=prompt,
                 config={'response_mime_type': 'application/json'}
             )
-            gaps_data = json.loads(res.text)
-            return [CapabilityGap(**g) for g in gaps_data]
+            gaps_data = safe_json_loads(safe_text(res), default=[])
+            if not isinstance(gaps_data, list):
+                return []
+            return [CapabilityGap(**g) for g in gaps_data if isinstance(g, dict)]
         except Exception as e:
             print(f"[Provisioner] Gap analysis failed: {e}")
             return []
@@ -92,12 +95,15 @@ class AutoProvisioner:
         """
         
         try:
+            from src.core.safe_utils import safe_text, safe_json_loads
             res = self.client.models.generate_content(
                 model="gemini-3.1-pro", # Use higher reasoning for manifest generation
                 contents=prompt,
                 config={'response_mime_type': 'application/json'}
             )
-            skill_data = json.loads(res.text)
+            skill_data = safe_json_loads(safe_text(res))
+            if not isinstance(skill_data, dict):
+                raise ValueError("Invalid skill manifest JSON from model")
             new_skill = Skill(**skill_data)
             self.skill_manager.add_skill(new_skill)
             

@@ -30,6 +30,7 @@ except Exception:
     genai = None
 
 from src.tools.registry import resolve_tool_name, REGISTRY
+from src.core.safe_utils import safe_text, safe_json_loads
 
 
 # ── tier 1: regex patterns ───────────────────────────────────────────────────
@@ -250,7 +251,9 @@ Rules:
                 contents=sys_prompt,
                 config={"response_mime_type": "application/json"},
             )
-            data = json.loads(res.text or "{}")
+            data = safe_json_loads(safe_text(res), default={})
+            if not isinstance(data, dict):
+                data = {}
         except Exception:
             return []
 

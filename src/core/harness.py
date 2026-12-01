@@ -38,7 +38,13 @@ from rich.panel import Panel
 from src.models.mimo_path import MimoClient
 from src.models.fast_path import GroqClient
 from src.models.local_path import OllamaClient
-from src.tools.filesystem import FilesystemAgent
+from src.tools.filesystem import (
+    FilesystemAgent,
+    BLOCKED_PATHS as FS_BLOCKED_PATHS,
+    BLOCKED_EXTENSIONS as FS_BLOCKED_EXTENSIONS,
+    atomic_write_text,
+)
+from src.core.safe_utils import safe_json_loads, safe_running_loop
 from src.tools.shell import ShellAgent
 from src.tools.git_agent import GitAgent
 from src.tools.diff_tool import DiffTool
@@ -571,15 +577,9 @@ class AgentHarness:
     """
 
     # Path segments / prefixes that the harness may never write or delete.
-    BLOCKED_PATHS = (
-        ".git/", ".env", "id_rsa", ".ssh/",
-        "id_ed25519", "id_dsa", "id_ecdsa",
-        "credentials", "secrets",
-    )
+    BLOCKED_PATHS = FS_BLOCKED_PATHS
     # File extensions that are always blocked regardless of path
-    BLOCKED_EXTENSIONS = frozenset({
-        ".pem", ".key", ".p12", ".pfx", ".crt", ".cer", ".der",
-    })
+    BLOCKED_EXTENSIONS = FS_BLOCKED_EXTENSIONS
     MUTATING_TOOLS = {"write", "edit", "multi_edit", "delete"}
 
     def __init__(
@@ -603,6 +603,7 @@ class AgentHarness:
         project_root: Optional[str] = None,
         genius: Optional[Any] = None,
         raphael: Optional[Any] = None,
+        hooks: Optional[Any] = None,
         verify_command: Optional[str] = None,
         verify_every_steps: int = 4,
         max_steps: int = 25,
@@ -610,11 +611,13 @@ class AgentHarness:
     ):
         self.console = console or Console()
         self.safety = SafetyGuard(console=self.console, mode="auto-approve")
-        self.fs = fs or FilesystemAgent(console=self.console, safety=self.safety)
+        self.project_root = os.path.abspath(project_root or os.getcwd())
+        self.fs = fs or FilesystemAgent(console=self.console, safety=self.safety, project_root=self.project_root)
         self.shell = shell or ShellAgent(console=self.console, safety=self.safety)
         self.git = git or GitAgent(console=self.console)
         self.diff = DiffTool()
         self.todo = TodoTool()
+        self.hooks = hooks
         # Brains — tool-calling capable, OpenAI-compatible.
         self.mimo = mimo or MimoClient()
         self.groq = groq or GroqClient(model="openai/gpt-oss-20b")
@@ -635,10 +638,11 @@ class AgentHarness:
         self.verify_command = verify_command
         self.verify_every_steps = verify_every_steps
         self._last_verify_failed = False
-        self.project_root = os.path.abspath(project_root or os.getcwd())
         self.max_steps = max_steps
         self.touched_files: List[str] = []
-        self.snapshot_dir = os.path.join("backups", f"harness_{int(time.time())}")
+        ts = int(time.time())
+        self.snapshot_dir = os.path.join("backups", f"harness_{ts}")
+        self.run_context_dir = os.path.join(self.project_root, ".apex", "runs", f"harness_{ts}")
         self.steps_log: List[Dict[str, Any]] = []
 
     # ── brain selection ─────────────────────────────────────────────────
@@ -773,7 +777,10 @@ class AgentHarness:
 
     # ── individual tool implementations ──────────────────────────────────
     async def _tool_view(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        path = self._resolve(args["path"])
+        raw_path = args.get("path")
+        if not raw_path or not isinstance(raw_path, str):
+            return _err("view: missing required 'path' argument")
+        path = self._resolve(raw_path)
         offset = int(args.get("offset", 1) or 1)
         limit = int(args.get("limit", 2000) or 2000)
         if not os.path.exists(path):
@@ -791,27 +798,35 @@ class AgentHarness:
             return _err(str(e))
 
     async def _tool_write(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        path = self._resolve(args["path"])
-        content = args["content"]
+        raw_path = args.get("path")
+        if not raw_path or not isinstance(raw_path, str):
+            return _err("write: missing required 'path' argument")
+        if "content" not in args or args.get("content") is None:
+            return _err("write: missing required 'content' argument")
+        path = self._resolve(raw_path)
+        content = str(args["content"])
         if self._is_blocked(path):
             return _err(f"path blocked: {path}")
         self._snapshot(path)
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(content)
+            atomic_write_text(path, content)
             return _ok(f"wrote {len(content)} bytes → {path}")
         except Exception as e:
             return _err(str(e))
 
     async def _tool_edit(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        path = self._resolve(args["path"])
+        raw_path = args.get("path")
+        if not raw_path or not isinstance(raw_path, str):
+            return _err("edit: missing required 'path' argument")
+        if "old_string" not in args or "new_string" not in args:
+            return _err("edit: missing required 'old_string' or 'new_string' argument")
+        path = self._resolve(raw_path)
         if not os.path.exists(path):
             return _err(f"file not found: {path}")
         if self._is_blocked(path):
             return _err(f"path blocked: {path}")
-        old = args["old_string"]
-        new = args["new_string"]
+        old = str(args["old_string"])
+        new = str(args["new_string"])
         replace_all = bool(args.get("replace_all", False))
         try:
             with open(path, "r", encoding="utf-8") as f:
@@ -826,14 +841,16 @@ class AgentHarness:
         new_src = src.replace(old, new) if replace_all else src.replace(old, new, 1)
         self._snapshot(path)
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(new_src)
+            atomic_write_text(path, new_src)
             return _ok(f"edited {path} ({count if replace_all else 1} replacement(s))")
         except Exception as e:
             return _err(str(e))
 
     async def _tool_multi_edit(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        path = self._resolve(args["path"])
+        raw_path = args.get("path")
+        if not raw_path or not isinstance(raw_path, str):
+            return _err("multi_edit: missing required 'path' argument")
+        path = self._resolve(raw_path)
         edits = args.get("edits", [])
         if not edits:
             return _err("no edits provided")
@@ -865,14 +882,18 @@ class AgentHarness:
             return _err("edits produced no change")
         self._snapshot(path)
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(src)
+            atomic_write_text(path, src)
             return _ok(f"applied {applied} edits → {path}")
         except Exception as e:
             return _err(str(e))
 
     async def _tool_create_dir(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        path = self._resolve(args["path"])
+        raw_path = args.get("path")
+        if not raw_path or not isinstance(raw_path, str):
+            return _err("create_dir: missing required 'path' argument")
+        path = self._resolve(raw_path)
+        if self._is_blocked(path):
+            return _err(f"path blocked: {path}")
         try:
             os.makedirs(path, exist_ok=True)
             return _ok(f"created dir {path}")
@@ -880,7 +901,10 @@ class AgentHarness:
             return _err(str(e))
 
     async def _tool_delete(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        path = self._resolve(args["path"])
+        raw_path = args.get("path")
+        if not raw_path or not isinstance(raw_path, str):
+            return _err("delete: missing required 'path' argument")
+        path = self._resolve(raw_path)
         if self._is_blocked(path):
             return _err(f"path blocked: {path}")
         if not os.path.exists(path):
@@ -890,8 +914,19 @@ class AgentHarness:
             if os.path.isdir(path):
                 if not recursive:
                     return _err("directory; pass recursive=true to remove")
+                # Snapshot regular files inside directory before recursive removal (capped at 200)
+                snap_count = 0
+                for root_d, _, fnames in os.walk(path):
+                    for fn in fnames:
+                        if snap_count >= 200:
+                            break
+                        self._snapshot(os.path.join(root_d, fn))
+                        snap_count += 1
+                    if snap_count >= 200:
+                        break
                 shutil.rmtree(path)
                 return _ok(f"removed dir {path}")
+            self._snapshot(path)
             os.remove(path)
             return _ok(f"removed file {path}")
         except Exception as e:
@@ -945,8 +980,10 @@ class AgentHarness:
 
     async def _tool_glob(self, args: Dict[str, Any]) -> Dict[str, Any]:
         import glob as _glob
-        pattern = args["pattern"]
-        root = self._resolve(args.get("root", "."))
+        pattern = args.get("pattern")
+        if not pattern:
+            return _err("glob: missing required 'pattern' argument")
+        root = self._resolve(args.get("root") or ".")
         try:
             matches = _glob.glob(os.path.join(root, pattern), recursive=True)
             matches = [m for m in matches if not any(p in m for p in (".git", "__pycache__", "node_modules"))]
@@ -955,8 +992,10 @@ class AgentHarness:
             return _err(str(e))
 
     async def _tool_grep(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        pattern = args["pattern"]
-        path = self._resolve(args.get("path", "."))
+        pattern = args.get("pattern")
+        if not pattern:
+            return _err("grep: missing required 'pattern' argument")
+        path = self._resolve(args.get("path") or ".")
         file_glob = args.get("file_glob")
         try:
             pat = re.compile(pattern)
@@ -988,15 +1027,19 @@ class AgentHarness:
         return _ok("\n".join(results) or "(no matches)")
 
     async def _tool_bash(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        cmd = args["command"]
-        timeout = int(args.get("timeout", 60))
+        cmd = args.get("command")
+        if not cmd or not isinstance(cmd, str):
+            return _err("bash: missing required 'command' argument")
+        timeout = int(args.get("timeout", 60) or 60)
         res = await self.shell.execute(cmd, timeout=timeout)
         if res.get("success"):
             return _ok(res.get("output", "")[:8000])
-        return _err(res.get("error", "shell failed") + "\n" + res.get("output", "")[:2000])
+        return _err((res.get("error") or "shell failed") + "\n" + res.get("output", "")[:2000])
 
     async def _tool_git(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        action = args["action"]
+        action = str(args.get("action") or "").lower()
+        if not action:
+            return _err("git: missing required 'action' argument")
         arg = args.get("arg", "")
         if action == "status":
             res = self.git.status()
@@ -1021,8 +1064,11 @@ class AgentHarness:
         return _err(res.get("error", "git failed"))
 
     async def _tool_diff_preview(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        path = self._resolve(args["path"])
-        content = args["content"]
+        raw_path = args.get("path")
+        if not raw_path or "content" not in args:
+            return _err("diff_preview: missing required 'path' or 'content' argument")
+        path = self._resolve(raw_path)
+        content = str(args["content"])
         res = self.diff.diff_content(path, content)
         if res.get("success"):
             return _ok(res.get("output", "(no changes)")[:6000])
@@ -1035,7 +1081,10 @@ class AgentHarness:
         return self.todo.list(project_root=self.project_root)
 
     async def _tool_todo_done(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        return self.todo.update(args["id"], "completed", project_root=self.project_root)
+        tid = args.get("id")
+        if not tid:
+            return _err("todo_done: missing required 'id' argument")
+        return self.todo.update(str(tid), "completed", project_root=self.project_root)
 
     # ── APEX-wide tools (delegated) ──────────────────────────────────────
     async def _tool_vision_capture(self, _args: Dict[str, Any]) -> Dict[str, Any]:
@@ -1215,8 +1264,26 @@ class AgentHarness:
         except Exception as e:
             return _err(str(e))
 
+    def _spill_or_truncate(self, step: int, tool_name: str, text: str, max_chars: int = 6000) -> str:
+        """Preserve oversized tool outputs on disk (harness2-style) instead of discarding them."""
+        if len(text) <= max_chars:
+            return text
+        safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", tool_name)
+        spill_path = os.path.join(self.run_context_dir, f"obs_step_{step:02d}_{safe_name}.txt")
+        try:
+            atomic_write_text(spill_path, text)
+            rel_path = os.path.relpath(spill_path, self.project_root).replace("\\", "/")
+            return (
+                text[:max_chars]
+                + f"\n[...truncated {len(text) - max_chars} chars — FULL output ({len(text):,} chars) saved to `{rel_path}`; inspect via view(path='{rel_path}', offset=..., limit=...) or grep.]"
+            )
+        except Exception:
+            return _truncate(text, max_chars=max_chars)
+
     # ── dispatcher ───────────────────────────────────────────────────────
     async def _dispatch(self, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        if not isinstance(args, dict):
+            args = {}
         handler = {
             "view": self._tool_view,
             "write": self._tool_write,
@@ -1255,10 +1322,50 @@ class AgentHarness:
         }.get(name)
         if not handler:
             return _err(f"unknown tool: {name}")
+
+        if self.hooks:
+            try:
+                pre = await self.hooks.evaluate("PreToolUse", {
+                    "tool": name,
+                    "tool_name": name,
+                    "tool_input": args,
+                    "project_root": self.project_root,
+                })
+                if pre.get("blocked"):
+                    return _err(f"Blocked by PreToolUse hook: {pre.get('reason')}")
+            except Exception:
+                pass
+
         try:
-            return await handler(args)
+            res = await handler(args)
         except Exception as e:
-            return _err(f"{name} crashed: {e}")
+            res = _err(f"{name} crashed: {e}")
+
+        if self.hooks:
+            try:
+                post = await self.hooks.evaluate("PostToolUse", {
+                    "tool": name,
+                    "tool_name": name,
+                    "tool_input": args,
+                    "success": bool(res.get("success")),
+                    "tool_response": str(res.get("output") if res.get("success") else res.get("error", ""))[:2000],
+                    "project_root": self.project_root,
+                })
+                if post.get("blocked"):
+                    reason = post.get("reason") or "PostToolUse hook rejected tool output"
+                    if res.get("success"):
+                        res = {
+                            "success": False,
+                            "error": f"PostToolUse hook feedback: {reason}",
+                            "output": res.get("output", ""),
+                            "hook_blocked": True,
+                        }
+                    else:
+                        res["error"] = f"{res.get('error', '')} | PostToolUse hook: {reason}".strip(" |")
+                        res["hook_blocked"] = True
+            except Exception:
+                pass
+        return res
 
     # ── pretty step rendering ────────────────────────────────────────────
     def _render_step(self, step: int, name: str, args: Dict[str, Any], result: Dict[str, Any]) -> None:
@@ -1319,7 +1426,7 @@ class AgentHarness:
             {"role": "user", "content": goal},
         ]
 
-        loop = asyncio.get_event_loop()
+        loop = safe_running_loop()
         finished_summary: Optional[str] = None
 
         for step in range(1, self.max_steps + 1):
@@ -1355,8 +1462,15 @@ class AgentHarness:
                 self.console.print(f"[red]Brain call failed at step {step}: {e}[/red]")
                 return {"success": False, "error": str(e), "steps": step}
 
-            choice = resp.choices[0]
-            msg = choice.message
+            choices = getattr(resp, "choices", None) or []
+            if not choices:
+                self.console.print(f"[red]Brain returned empty choices at step {step}[/red]")
+                return {"success": False, "error": "empty choices from LLM provider", "steps": step}
+            choice = choices[0]
+            msg = getattr(choice, "message", None)
+            if msg is None:
+                self.console.print(f"[red]Brain returned empty message at step {step}[/red]")
+                return {"success": False, "error": "empty message from LLM provider", "steps": step}
             tool_calls = getattr(msg, "tool_calls", None) or []
 
             if not tool_calls:
@@ -1383,10 +1497,8 @@ class AgentHarness:
 
             for tc in tool_calls:
                 name = tc.function.name
-                try:
-                    args = json.loads(tc.function.arguments or "{}")
-                except json.JSONDecodeError:
-                    args = {}
+                parsed_args = safe_json_loads(tc.function.arguments or "{}", default={})
+                args = parsed_args if isinstance(parsed_args, dict) else {}
 
                 if name == "done":
                     # Mandatory Done-Rejection Guard: verify before allowing completion
@@ -1425,15 +1537,13 @@ class AgentHarness:
                 self._render_step(step, name, args, result)
                 self.steps_log.append({"step": step, "tool": name, "args": args, "result": result})
 
-                # Feed result back to model.
+                # Feed result back to model (spilling oversized outputs to disk instead of losing them).
+                raw_msg = result.get("output") if result.get("success") else f"ERROR: {result.get('error')}"
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tc.id,
                     "name": name,
-                    "content": _truncate(
-                        result.get("output") if result.get("success") else f"ERROR: {result.get('error')}",
-                        max_chars=6000,
-                    ),
+                    "content": self._spill_or_truncate(step, name, str(raw_msg or ""), max_chars=6000),
                 })
 
             mutated_this_step = any(

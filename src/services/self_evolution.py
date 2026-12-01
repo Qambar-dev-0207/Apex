@@ -47,6 +47,38 @@ class SelfEvolver:
         self.proposals_path.parent.mkdir(parents=True, exist_ok=True)
         self._running = False
 
+    def run_recursive_evolution(
+        self,
+        *,
+        task_id: str,
+        domain: str,
+        task_prompt: str,
+        steps_log: List[Dict[str, Any]],
+        base_tree: Dict[str, str],
+        probe_fn,
+        propose_fn,
+        compose_fn,
+        select_fn=None,
+        reflect_fn=None,
+        library_root: str = ".apex/experience_library",
+    ) -> Dict[str, Any]:
+        """Run harness2-style Propose (INV+DOM) -> Probe -> Compose -> Blind Select -> Causal Reflect."""
+        from src.services.harness_optimizer import CausalExperienceLibrary, HarnessOptimizer
+
+        optimizer = HarnessOptimizer(library=CausalExperienceLibrary(root=library_root))
+        return optimizer.optimize_from_trajectory(
+            task_id=task_id,
+            domain=domain,
+            task_prompt=task_prompt,
+            steps_log=steps_log,
+            base_tree=base_tree,
+            probe_fn=probe_fn,
+            propose_fn=propose_fn,
+            compose_fn=compose_fn,
+            select_fn=select_fn,
+            reflect_fn=reflect_fn,
+        )
+
     def mark_input(self):
         """Reset idle timer (called from main loop on every user input)."""
         self.last_input_time = time.time()
@@ -162,8 +194,10 @@ class SelfEvolver:
                     contents=prompt,
                     config={"response_mime_type": "application/json"},
                 )
-                if res and res.text:
-                    return json.loads(res.text)
+                from src.core.safe_utils import safe_text, safe_json_loads
+                parsed = safe_json_loads(safe_text(res))
+                if isinstance(parsed, list):
+                    return parsed
             except Exception as e:
                 if self.console:
                     self.console.print(f"[dim red][SelfEvolver] Model {model_name} failed: {e}[/dim red]")

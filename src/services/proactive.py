@@ -22,7 +22,7 @@ class DeadlineRadar:
                     risks.append(f"OVERDUE: '{dl['task']}' was due on {dl['date']}")
                 elif days_left < 3:
                     risks.append(f"CRITICAL: '{dl['task']}' due in {days_left} days")
-            except:
+            except Exception:
                 pass
         return risks
 
@@ -77,9 +77,12 @@ class BriefingAgent:
             Format: One paragraph of direct, uncompromising, and protective advice. If the forge digest shows new applicable papers/proposals, highlight their integration risk/value. Remind them of spend/budget health and command discipline. Do not be deferential.
             """
             try:
+                from src.core.safe_utils import safe_text
                 res = self.client.models.generate_content(model="gemini-3.8-flash", contents=prompt)
-                strategy = res.text.strip()
-            except:
+                extracted = safe_text(res)
+                if extracted:
+                    strategy = extracted
+            except Exception:
                 pass
 
         return BriefingReport(

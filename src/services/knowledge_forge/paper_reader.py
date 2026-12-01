@@ -220,7 +220,9 @@ class PaperReader:
                 contents=prompt,
                 config={"response_mime_type": "application/json"},
             )
-            return json.loads(res.text)
+            from src.core.safe_utils import safe_text, safe_json_loads
+            parsed = safe_json_loads(safe_text(res), default={})
+            return parsed if isinstance(parsed, dict) else {}
         except Exception as e:
             self._log(f"gemini fail: {e}", level="warn")
             return {}

@@ -33,7 +33,7 @@ class KnowledgeVisualizer:
             try:
                 with open(map_path, "r") as f:
                     self.current_map = KnowledgeMap.model_validate_json(f.read())
-            except:
+            except Exception:
                 self.current_map = KnowledgeMap()
         else:
             self.current_map = KnowledgeMap()
@@ -71,7 +71,10 @@ class KnowledgeVisualizer:
                 contents=prompt,
                 config={'response_mime_type': 'application/json'}
             )
-            data = json.loads(res.text)
+            from src.core.safe_utils import safe_text, safe_json_loads
+            data = safe_json_loads(safe_text(res), default={})
+            if not isinstance(data, dict):
+                return
             
             timestamp = datetime.now().isoformat()
             
@@ -173,12 +176,16 @@ class KnowledgeVisualizer:
             Output a concise, structured context block (max 300 tokens).
             """
             try:
+                from src.core.safe_utils import safe_text
                 res = self.client.models.generate_content(
                     model="gemini-3.8-flash", 
                     contents=compression_prompt
                 )
-                return f"--- KNOWLEDGE GRAPH CONTEXT (COMPRESSED) ---\n{res.text.strip()}"
-            except:
+                compressed = safe_text(res)
+                if compressed:
+                    return f"--- KNOWLEDGE GRAPH CONTEXT (COMPRESSED) ---\n{compressed}"
+                return "--- KNOWLEDGE GRAPH CONTEXT ---\n" + "\n".join(raw_parts[:5])
+            except Exception:
                 return "--- KNOWLEDGE GRAPH CONTEXT ---\n" + "\n".join(raw_parts[:5])
         
         return "--- KNOWLEDGE GRAPH CONTEXT ---\n" + "\n".join(raw_parts[:5])

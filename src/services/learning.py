@@ -90,12 +90,44 @@ class SkillManager:
             )
         return None
 
-    def reinforce_skill(self, skill: Skill) -> Optional[str]:
+    def reinforce_skill(
+        self,
+        skill: Skill,
+        *,
+        verdict: Optional[str] = None,
+        evidence: str = "",
+    ) -> Optional[str]:
         """
         Increments skill usage and evaluates Tensura tier promotion (Common -> Extra -> Unique -> Ultimate).
-        Updates ChromaDB collection with the evolved metadata.
+        When a causal `verdict` is supplied ("helped" | "hurt" | "no_observed_effect" | "confounded"),
+        only non-confounded helpful outcomes promote the tier; harmful or confounded outcomes are
+        recorded in `evolution_history` without promoting.
         """
+        if verdict in ("hurt", "confounded", "no_observed_effect"):
+            note = f"Causal reflection [{verdict}] (no promotion): {evidence[:160]}".strip()
+            skill.evolution_history.append(note)
+            meta = {
+                "name": skill.name,
+                "description": skill.description,
+                "plan_template": skill.plan_template.model_dump_json(),
+                "tier": skill.tier,
+                "usage_count": skill.usage_count,
+                "ultimate_name": skill.ultimate_name or "",
+                "evolution_history": json.dumps(skill.evolution_history),
+            }
+            try:
+                self.collection.upsert(
+                    ids=[skill.name],
+                    documents=[skill.query_pattern],
+                    metadatas=[meta],
+                )
+            except Exception:
+                pass
+            return None
+
         promo = skill.reinforce()
+        if verdict == "helped" and evidence:
+            skill.evolution_history.append(f"Causal reflection [helped]: {evidence[:160]}")
         meta = {
             "name": skill.name,
             "description": skill.description,
@@ -185,8 +217,11 @@ class LearningManager:
             self.failure_logger.log("unknown", query, assistant_output, session_id)
 
         if plan and len(plan.task_plan) > 1:
+            failed = "ERROR" in assistant_output.upper() or "FAILED" in assistant_output.upper()
             existing_skill = self.skill_manager.find_matching_skill(query)
             if not existing_skill:
+                if failed:
+                    return
                 new_skill = Skill(
                     name=f"skill_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
                     description=f"Automated skill for: {plan.summary}",
@@ -199,7 +234,12 @@ class LearningManager:
                 print(f"[Learning] New skill created: {new_skill.name} [Tier: {new_skill.tier}]")
             else:
                 old_tier = existing_skill.tier
-                promo = self.skill_manager.reinforce_skill(existing_skill)
+                verdict = "hurt" if failed else None
+                promo = self.skill_manager.reinforce_skill(
+                    existing_skill,
+                    verdict=verdict,
+                    evidence=assistant_output[:160] if failed else "",
+                )
                 if promo:
                     try:
                         from src.core.animations import skill_evolution_banner
@@ -306,10 +346,14 @@ class LearningManager:
         
         try:
             from google import genai
+            from src.core.safe_utils import safe_text
             api_key = os.getenv("GEMINI_API_KEY")
+            if not api_key:
+                return
             client = genai.Client(api_key=api_key)
             res = client.models.generate_content(model="gemini-3.8-flash", contents=prompt)
-            pref = res.text.strip()
-            print(f"[Learning] Style preference captured: {pref}")
-        except:
+            pref = safe_text(res)
+            if pref:
+                print(f"[Learning] Style preference captured: {pref}")
+        except Exception:
             pass
