@@ -326,6 +326,7 @@ export default function SpatialGraphSection() {
     z: "+0.00",
   });
   const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const autoRotateRef = useRef(isAutoRotate);
 
   // References to keep Three.js resources clean & smooth
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -354,6 +355,10 @@ export default function SpatialGraphSection() {
   });
 
   const uniqueId = useId();
+
+  useEffect(() => {
+    autoRotateRef.current = isAutoRotate;
+  }, [isAutoRotate]);
 
   // Switch node data when mode changes
   useEffect(() => {
@@ -391,6 +396,7 @@ export default function SpatialGraphSection() {
 
     // SCENE & CAMERA
     const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x07090b, 0.018);
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
@@ -408,6 +414,9 @@ export default function SpatialGraphSection() {
       renderer.setSize(width, height);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
       renderer.setClearColor(0x000000, 0);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
       rendererRef.current = renderer;
       container.appendChild(renderer.domElement);
     } catch {
@@ -426,6 +435,24 @@ export default function SpatialGraphSection() {
     const dirLight2 = new THREE.DirectionalLight(0x38bdf8, 1.8);
     dirLight2.position.set(-10, -10, -8);
     scene.add(dirLight2);
+
+    // A restrained field of distant points gives the graph a sense of scale.
+    const starPositions = new Float32Array(420 * 3);
+    for (let i = 0; i < 420; i++) {
+      starPositions[i * 3] = (Math.random() - 0.5) * 42;
+      starPositions[i * 3 + 1] = (Math.random() - 0.5) * 30;
+      starPositions[i * 3 + 2] = -8 - Math.random() * 28;
+    }
+    const starGeometry = new THREE.BufferGeometry();
+    starGeometry.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
+    const starField = new THREE.Points(starGeometry, new THREE.PointsMaterial({
+      color: 0xc9d3dc,
+      size: 0.035,
+      transparent: true,
+      opacity: 0.52,
+      sizeAttenuation: true,
+    }));
+    scene.add(starField);
 
     // Root Graph Group
     const graphGroup = new THREE.Group();
@@ -490,7 +517,7 @@ export default function SpatialGraphSection() {
           const hit = intersects[0];
           const nodeData = (hit.object as any).userData?.nodeData as GraphNodeData | undefined;
           if (nodeData) {
-            hoverRing.position.copy(hit.object.position);
+            hoverRing.position.copy(graphGroup.localToWorld(hit.object.position.clone()));
             hoverRing.lookAt(camera.position);
             (hoverRing.material as THREE.MeshBasicMaterial).opacity = 0.85;
             setMouseCoords({
@@ -574,7 +601,7 @@ export default function SpatialGraphSection() {
       orbitState.current.zoom += (orbitState.current.targetZoom - orbitState.current.zoom) * ease;
 
       // Auto-rotation if enabled & not dragging
-      if (isAutoRotate && !orbitState.current.isDragging && !shouldReduceMotion) {
+      if (autoRotateRef.current && !orbitState.current.isDragging && !shouldReduceMotion) {
         orbitState.current.targetRotY += 0.0025;
       }
 
@@ -582,6 +609,7 @@ export default function SpatialGraphSection() {
         graphGroupRef.current.rotation.x = orbitState.current.rotX;
         graphGroupRef.current.rotation.y = orbitState.current.rotY;
       }
+      starField.rotation.y = shouldReduceMotion ? 0 : elapsedTime * 0.002;
 
       camera.position.z = orbitState.current.zoom;
 
@@ -590,10 +618,12 @@ export default function SpatialGraphSection() {
         const positions = pulseParticlesRef.current.geometry.attributes.position;
         const count = positions.count;
         for (let i = 0; i < count; i++) {
-          let y = positions.getY(i);
-          y -= 0.04;
-          if (y < -3.8) y = 3.8;
-          positions.setY(i, y);
+          if (!shouldReduceMotion) {
+            let y = positions.getY(i);
+            y -= 0.04;
+            if (y < -3.8) y = 3.8;
+            positions.setY(i, y);
+          }
         }
         positions.needsUpdate = true;
       }
@@ -602,7 +632,7 @@ export default function SpatialGraphSection() {
       if (paretoMeshRef.current) {
         const geo = paretoMeshRef.current.geometry as THREE.PlaneGeometry;
         const posAttr = geo.attributes.position;
-        const waveTime = elapsedTime * 1.5;
+        const waveTime = shouldReduceMotion ? 0 : elapsedTime * 1.5;
         for (let i = 0; i < posAttr.count; i++) {
           const u = posAttr.getX(i);
           const v = posAttr.getY(i);
@@ -684,20 +714,35 @@ export default function SpatialGraphSection() {
   // GRAPH 01: 3D LATENT MEMORY & VECTOR CLUSTERS
   // ─────────────────────────────────────────────────────────────
   const buildMemoryClusterGraph = (group: THREE.Group) => {
-    // 3D Bounding Spatial Box
-    const boxGeo = new THREE.BoxGeometry(9.6, 7.2, 5.6);
-    const boxWire = new THREE.WireframeGeometry(boxGeo);
-    const boxMat = new THREE.LineBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.06,
+    // Soft cluster volumes establish distinct neighborhoods in space.
+    const clusterVolumes = [
+      { position: [-3.2, 1.9, 0.2] as [number, number, number], color: 0xffaa00 },
+      { position: [3.4, 1.6, -0.2] as [number, number, number], color: 0xa855f7 },
+      { position: [-1.2, -2.4, 1.3] as [number, number, number], color: 0x06b6d4 },
+      { position: [1.8, -2.2, -1.5] as [number, number, number], color: 0xff4a16 },
+    ];
+    clusterVolumes.forEach(({ position, color }) => {
+      const volume = new THREE.Mesh(
+        new THREE.SphereGeometry(1.6, 24, 20),
+        new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.055 })
+      );
+      volume.position.set(...position);
+      volume.scale.set(1.25, 0.9, 0.8);
+      group.add(volume);
+      const aura = new THREE.Mesh(
+        new THREE.SphereGeometry(1.45, 24, 20),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.035, side: THREE.BackSide })
+      );
+      aura.position.copy(volume.position);
+      aura.scale.copy(volume.scale);
+      group.add(aura);
     });
-    const boxMesh = new THREE.LineSegments(boxWire, boxMat);
-    group.add(boxMesh);
 
     // Coordinate grid plane at bottom
-    const gridHelper = new THREE.GridHelper(9.6, 12, 0xff4a16, 0x1f2429);
+    const gridHelper = new THREE.GridHelper(12, 24, 0x8a513a, 0x202a32);
     gridHelper.position.y = -3.6;
+    gridHelper.material.transparent = true;
+    gridHelper.material.opacity = 0.24;
     group.add(gridHelper);
 
     // Create 3D Nodes
@@ -788,7 +833,7 @@ export default function SpatialGraphSection() {
       particleGeo.setAttribute("position", new THREE.Float32BufferAttribute(edgePoints, 3));
       const particleMat = new THREE.PointsMaterial({
         color: 0xffaa00,
-        size: 0.12,
+      size: 0.2,
         transparent: true,
         opacity: 0.9,
       });
@@ -812,6 +857,27 @@ export default function SpatialGraphSection() {
     );
     axisY.computeLineDistances();
     group.add(axisY);
+
+    // Subtle horizontal rails make the five execution tiers legible in depth.
+    [-3.4, -1.8, 0.3, 2.0, 3.6].forEach((y, index) => {
+      const rail = new THREE.Mesh(
+        new THREE.PlaneGeometry(9.2, 5.2),
+        new THREE.MeshBasicMaterial({
+          color: index === 1 ? 0xff4a16 : 0x91a1ae,
+          transparent: true,
+          opacity: index === 1 ? 0.045 : 0.018,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      rail.position.set(0, y, -2.8);
+      group.add(rail);
+      const railLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-4.6, y, -2.7), new THREE.Vector3(4.6, y, -2.7)]),
+        new THREE.LineBasicMaterial({ color: index === 1 ? 0xff4a16 : 0x63717c, transparent: true, opacity: 0.28 })
+      );
+      group.add(railLine);
+    });
 
     // Build Nodes
     const rootGeo = new THREE.OctahedronGeometry(0.38, 0);
@@ -875,6 +941,15 @@ export default function SpatialGraphSection() {
       });
       const line = new THREE.Line(curveGeo, curveMat);
       group.add(line);
+
+      const direction = vTo.clone().sub(curve.getPoint(0.91)).normalize();
+      const arrow = new THREE.Mesh(
+        new THREE.ConeGeometry(0.11, 0.32, 10),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 })
+      );
+      arrow.position.copy(vTo).addScaledVector(direction, -0.2);
+      arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
+      group.add(arrow);
     };
 
     // Orchestration Flow Edges
@@ -898,7 +973,7 @@ export default function SpatialGraphSection() {
   // ─────────────────────────────────────────────────────────────
   const buildParetoSurfaceGraph = (group: THREE.Group) => {
     const size = 7.2;
-    const segments = 32;
+    const segments = 56;
     const planeGeo = new THREE.PlaneGeometry(size, size, segments, segments);
 
     const posAttr = planeGeo.attributes.position;
@@ -910,12 +985,21 @@ export default function SpatialGraphSection() {
     }
     planeGeo.computeVertexNormals();
 
+    const colors: number[] = [];
+    for (let i = 0; i < posAttr.count; i++) {
+      const height = THREE.MathUtils.clamp((posAttr.getZ(i) + 0.7) / 1.4, 0, 1);
+      const color = new THREE.Color().setHSL(0.53 - height * 0.48, 0.78, 0.24 + height * 0.25);
+      colors.push(color.r, color.g, color.b);
+    }
+    planeGeo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     const planeMat = new THREE.MeshStandardMaterial({
-      color: 0x11161d,
-      roughness: 0.35,
-      metalness: 0.8,
-      wireframe: true,
-      wireframeLinewidth: 1.5,
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.38,
+      metalness: 0.48,
+      transparent: true,
+      opacity: 0.76,
+      side: THREE.DoubleSide,
     });
 
     const mesh = new THREE.Mesh(planeGeo, planeMat);
@@ -923,9 +1007,19 @@ export default function SpatialGraphSection() {
     group.add(mesh);
     paretoMeshRef.current = mesh;
 
+    const contour = new THREE.Mesh(
+      planeGeo,
+      new THREE.MeshBasicMaterial({ color: 0xc6e6ee, wireframe: true, transparent: true, opacity: 0.22 })
+    );
+    contour.rotation.copy(mesh.rotation);
+    contour.position.copy(mesh.position);
+    group.add(contour);
+
     // Outer boundary grid
-    const grid = new THREE.GridHelper(8.0, 10, 0xff4a16, 0x242a30);
+    const grid = new THREE.GridHelper(8.0, 16, 0xff4a16, 0x242a30);
     grid.position.y = -2.2;
+    grid.material.transparent = true;
+    grid.material.opacity = 0.28;
     group.add(grid);
 
     // Glowing Operating Beacon for APEX (0.003ms Fast Path crest)
@@ -1152,11 +1246,12 @@ export default function SpatialGraphSection() {
         {/* Main 3D Viewport & Inspection Stage */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           {/* Left/Center: 3D Interactive WebGL Canvas Container */}
-          <div className="lg:col-span-8 bg-[#08090A] border border-[rgba(255,255,255,0.1)] rounded-2xl relative overflow-hidden h-[500px] sm:h-[580px] lg:h-[620px] flex flex-col justify-between shadow-[0_20px_50px_rgba(0,0,0,0.6)]">
+          <div className="lg:col-span-8 bg-[#07090b] border border-white/[0.12] rounded-[26px] relative overflow-hidden h-[540px] sm:h-[640px] lg:h-[700px] flex flex-col justify-between shadow-[0_30px_100px_rgba(0,0,0,0.62)] ring-1 ring-white/[0.025]">
+            <div className="absolute inset-0 pointer-events-none" style={{ background: "radial-gradient(ellipse at 50% 48%, rgba(255,74,22,.11), transparent 38%), radial-gradient(ellipse at 78% 22%, rgba(56,189,248,.08), transparent 34%), linear-gradient(180deg, #0b1015 0%, #07090b 100%)" }} />
             {/* Top Bar HUD */}
-            <div className="relative z-10 p-4 sm:p-5 flex items-center justify-between border-b border-[rgba(255,255,255,0.06)] bg-[#08090A]/80 backdrop-blur-md font-code text-xs">
+            <div className="relative z-10 p-4 sm:p-5 flex items-center justify-between border-b border-white/[0.08] bg-[#090c10]/75 backdrop-blur-xl font-code text-xs">
               <div className="flex items-center gap-3">
-                <span className="w-2 h-2 rounded-full bg-[#FF4A16] shadow-[0_0_8px_#FF4A16] animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-[#FF7A45] shadow-[0_0_14px_#FF4A16] animate-pulse" />
                 <span className="text-[#F5F3EF] font-semibold tracking-wider uppercase text-[11px]">
                   {activeMode === "memory" && "TOPOLOGY // LATENT SEMANTIC CLUSTERS (D=1536)"}
                   {activeMode === "dag" && "TOPOLOGY // DIRECTED ACYCLIC GRAPH (5 TIERS)"}
@@ -1178,7 +1273,7 @@ export default function SpatialGraphSection() {
             {/* Three.js Canvas Mount */}
             <div
               ref={canvasWrapperRef}
-              className="relative w-full flex-1 touch-none cursor-grab active:cursor-grabbing overflow-hidden"
+              className="relative z-[1] w-full flex-1 touch-none cursor-grab active:cursor-grabbing overflow-hidden"
               role="img"
               aria-label="3D Interactive Graph Canvas. Drag with mouse to orbit."
             >
@@ -1191,14 +1286,54 @@ export default function SpatialGraphSection() {
               )}
 
               {/* Drag instruction overlay badge */}
-              <div className="absolute bottom-4 left-4 z-10 pointer-events-none flex items-center gap-2 bg-[#050607]/80 backdrop-blur-md border border-[rgba(255,255,255,0.08)] px-3 py-1.5 rounded-full text-[10px] font-code text-[#B2B0AD]">
+              <div className="absolute bottom-4 left-4 z-10 pointer-events-none flex items-center gap-2 bg-[#080b0f]/75 backdrop-blur-xl border border-white/[0.12] px-3.5 py-2 rounded-full text-[10px] font-code text-[#c3cbd1] shadow-[0_8px_28px_rgba(0,0,0,.35)]">
                 <Share2 size={11} className="text-[#FF4A16]" />
-                <span>DRAG TO ORBIT · SCROLL TO ZOOM · CLICK NODE TO INSPECT</span>
+                <span className="sm:hidden">DRAG TO ORBIT · SCROLL TO ZOOM</span>
+                <span className="hidden sm:inline">DRAG TO ORBIT · SCROLL TO ZOOM · CLICK NODE TO INSPECT</span>
+              </div>
+
+              <div className="absolute top-5 right-5 z-10 pointer-events-none hidden sm:block rounded-2xl border border-white/[0.1] bg-[#080b0f]/65 px-4 py-3 backdrop-blur-xl shadow-[0_12px_32px_rgba(0,0,0,.3)]">
+                {activeMode === "memory" && (
+                  <div className="space-y-2 font-code text-[9px] uppercase tracking-[0.1em] text-[#bbc4ca]">
+                    <div className="mb-2 text-[8px] tracking-[0.2em] text-[#78848c]">Memory fields</div>
+                    {[
+                      ["#ffaa00", "AST symbols"],
+                      ["#a855f7", "Vector retrieval"],
+                      ["#06b6d4", "Working memory"],
+                      ["#ff4a16", "Verification"],
+                    ].map(([color, label]) => (
+                      <div key={label} className="flex items-center gap-2.5">
+                        <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: color, boxShadow: `0 0 8px ${color}` }} />
+                        {label}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {activeMode === "dag" && (
+                  <div className="font-code text-[9px] uppercase tracking-[0.12em] text-[#bbc4ca]">
+                    <div className="mb-2 text-[8px] tracking-[0.2em] text-[#78848c]">Execution flow</div>
+                    <div className="flex flex-col gap-1.5">
+                      {["01  Intent", "02  Planning", "03  Parallel work", "04  Verification", "05  Synthesis"].map((label, index) => (
+                        <div key={label} className="flex items-center gap-2">
+                          <span className={`h-1 w-1 rounded-full ${index === 2 ? "bg-[#ff7a45]" : "bg-[#83919b]"}`} />{label}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {activeMode === "pareto" && (
+                  <div className="font-code text-[9px] uppercase tracking-[0.12em] text-[#bbc4ca]">
+                    <div className="mb-2 text-[8px] tracking-[0.2em] text-[#78848c]">Efficiency surface</div>
+                    <div className="text-[#d5dde2]">Latency ↔ quality</div>
+                    <div className="mt-2 flex items-center gap-2 text-[#ff986e]"><span className="h-1.5 w-1.5 rounded-full bg-[#ff7040] shadow-[0_0_8px_#ff7040]" /> APEX operating point</div>
+                    <div className="mt-2 border-t border-white/[0.08] pt-2 text-[8px] text-[#78848c]">RELIEF INDICATES SURFACE SHAPE</div>
+                  </div>
+                )}
               </div>
             </div>
 
             {/* Bottom HUD Bar */}
-            <div className="relative z-10 px-5 py-3 border-t border-[rgba(255,255,255,0.06)] bg-[#08090A]/90 backdrop-blur-md flex flex-wrap items-center justify-between text-[11px] font-code text-[#737575]">
+            <div className="relative z-10 px-5 py-3.5 border-t border-white/[0.08] bg-[#090c10]/80 backdrop-blur-xl flex flex-wrap items-center justify-between text-[10px] tracking-wide font-code text-[#8f9aa3]">
               <div className="flex items-center gap-4">
                 <span className="flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
@@ -1217,8 +1352,8 @@ export default function SpatialGraphSection() {
           </div>
 
           {/* Right: Glassmorphic Node Telemetry & Attribute Inspector */}
-          <div className="lg:col-span-4 flex flex-col justify-between bg-[#08090A] border border-[rgba(255,255,255,0.1)] rounded-2xl p-6 sm:p-8 relative overflow-hidden min-h-[500px]">
-            <div className="absolute inset-0 architectural-grid opacity-20 pointer-events-none" />
+          <div className="lg:col-span-4 flex flex-col justify-between bg-[linear-gradient(155deg,#11171b_0%,#090b0e_55%,#10100f_100%)] border border-white/[0.12] rounded-[26px] p-6 sm:p-8 relative overflow-hidden min-h-[500px] shadow-[0_24px_80px_rgba(0,0,0,.35)]">
+            <div className="absolute inset-0 architectural-grid opacity-15 pointer-events-none" />
 
             <div>
               {/* Header */}
