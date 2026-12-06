@@ -1,12 +1,13 @@
 """
-Single source of truth for APEX Armory HUD v2 color tokens, WCAG contrast checks,
-gradient/glow color math, and terminal capability detection.
+Single source of truth for APEX Armory HUD v2.1 color tokens, WCAG contrast checks,
+hue-bucket analysis, gradient/glow color math, and Unslop surface CSS.
 
 Invariant: No other file under `src/ui/` should hardcode hex color literals.
 """
 
 from __future__ import annotations
 
+import colorsys
 import os
 import sys
 from dataclasses import dataclass
@@ -18,35 +19,36 @@ RgbTuple = Tuple[int, int, int]
 
 @dataclass(frozen=True)
 class ThemePalette:
-    """Mission-Control color token set for APEX Armory HUD v2."""
+    """Unslopped Mission Control color token set."""
 
     name: str
     label: str
-    bg: str           # Base screen canvas (#0a0e14)
-    panel: str        # Standard panel surface (#0f1620)
-    panel_alt: str    # Raised surface (#141d2a)
-    border: str       # Dim resting border (#1f2b3a)
-    border_focus: str # Focused cyan chrome
-    text: str         # L1 crisp white-slate (#e6edf5)
-    text_secondary: str  # L2 silver (#9fb0c3)
-    muted: str        # L3 muted label (#788ba0 — WCAG >=4.5 on raised #141d2a)
-    primary: str      # Chrome accent (cyan)
-    accent: str       # Action / highlight / mascot eyes (amber)
-    secondary: str    # Active gradient endpoint (magenta)
-    success: str      # Semantic online green
-    danger: str       # Semantic error/alert crimson
+    bg: str              # Base canvas (#0a0e14)
+    panel: str           # Region surface (#0f1620)
+    panel_alt: str       # Raised header/composer surface (#141d2a)
+    border: str          # Unfocused dim hairline (used only on active composer/focus)
+    border_focus: str    # Primary focus cyan (#00e5ff)
+    text: str            # L1 primary neutral (#e6edf5)
+    text_secondary: str  # L2 secondary neutral (#a5b1be)
+    muted: str           # L3 muted neutral (#84909d — S < 0.20 neutral, WCAG >= 4.5 on #141d2a)
+    muted_dim: str       # Subtle neutral dim track/quiet-matrix tint (S < 0.26)
+    primary: str         # Primary / focus cyan (#00e5ff)
+    accent: str          # Compatibility alias strictly mapped to primary (amber is NOT an accent)
+    secondary: str       # Brand gradient endpoint ONLY (#ff3df2)
+    success: str         # Health OK threshold (#3ddc97)
+    warn: str            # Health WARN threshold (#f5a524)
+    danger: str          # Health DANGER threshold (#ff5d6c)
 
     def text_surface_pairs(self) -> List[Tuple[str, str, str]]:
-        """Every fg/bg text pair used in HUD panels (must pass WCAG >= 4.5)."""
+        """Every fg/bg text pair rendered cleanly in HUD panels (WCAG >= 4.5)."""
         pairs: List[Tuple[str, str, str]] = []
         for fg_name, fg_hex in (
             ("text", self.text),
             ("text_secondary", self.text_secondary),
             ("muted", self.muted),
             ("primary", self.primary),
-            ("accent", self.accent),
-            ("secondary", self.secondary),
             ("success", self.success),
+            ("warn", self.warn),
             ("danger", self.danger),
         ):
             for bg_name, bg_hex in (
@@ -58,7 +60,7 @@ class ThemePalette:
         return pairs
 
     def decorative_pairs(self) -> List[Tuple[str, str, str]]:
-        """Decorative border & focus pairs (should pass >= 3.0 for active focus/text)."""
+        """Decorative border & brand-gradient pairs (WCAG >= 3.0)."""
         return [
             ("border_focus/panel", self.border_focus, self.panel),
             ("secondary/panel", self.secondary, self.panel),
@@ -75,13 +77,15 @@ THEMES: Dict[str, ThemePalette] = {
         border="#1f2b3a",
         border_focus="#00e5ff",
         text="#e6edf5",
-        text_secondary="#9fb0c3",
-        muted="#788ba0",
+        text_secondary="#a5b1be",
+        muted="#84909d",
+        muted_dim="#3a434e",
         primary="#00e5ff",
-        accent="#ffb000",
-        secondary="#ff66f4",
-        success="#39ff88",
-        danger="#ff6171",
+        accent="#00e5ff",
+        secondary="#ff3df2",
+        success="#3ddc97",
+        warn="#f5a524",
+        danger="#ff5d6c",
     ),
     "high-contrast": ThemePalette(
         name="high-contrast",
@@ -93,11 +97,13 @@ THEMES: Dict[str, ThemePalette] = {
         border_focus="#00ffff",
         text="#ffffff",
         text_secondary="#d8e3ee",
-        muted="#9fb0c3",
+        muted="#a3b1bf",
+        muted_dim="#49535e",
         primary="#00ffff",
-        accent="#ffd700",
-        secondary="#ff77ff",
+        accent="#00ffff",
+        secondary="#ff66ff",
         success="#4dff94",
+        warn="#ffd166",
         danger="#ff6677",
     ),
     "colorblind-safe": ThemePalette(
@@ -110,11 +116,13 @@ THEMES: Dict[str, ThemePalette] = {
         border_focus="#56b4e9",
         text="#e6edf5",
         text_secondary="#b2c2d4",
-        muted="#7e91a6",
+        muted="#8694a4",
+        muted_dim="#3d4652",
         primary="#56b4e9",
-        accent="#f0a830",
+        accent="#56b4e9",
         secondary="#e088ba",
         success="#2ac396",
+        warn="#f0a830",
         danger="#ff8040",
     ),
     "obsidian": ThemePalette(
@@ -124,66 +132,58 @@ THEMES: Dict[str, ThemePalette] = {
         panel="#0b0e12",
         panel_alt="#12171e",
         border="#1c232d",
-        border_focus="#ff7048",
+        border_focus="#00e5ff",
         text="#f5f3ef",
         text_secondary="#b4bcc6",
-        muted="#7c8794",
-        primary="#ff7048",
-        accent="#ffb000",
-        secondary="#00e5ff",
-        success="#39ff88",
-        danger="#ff6171",
+        muted="#85909d",
+        muted_dim="#3a424c",
+        primary="#00e5ff",
+        accent="#00e5ff",
+        secondary="#ff3df2",
+        success="#3ddc97",
+        warn="#f5a524",
+        danger="#ff5d6c",
     ),
 }
 
 THEME_ORDER = ["armory", "high-contrast", "colorblind-safe", "obsidian"]
 
-# Provider brand dots (strictly 1-cell colored dots per spec)
-PROVIDER_DOT_COLORS: Dict[str, str] = {
-    "gemini": "#00e5ff",
-    "groq": "#39ff88",
-    "mimo": "#ffb000",
-    "minimax": "#c084fc",
-    "openrouter": "#ff66f4",
-    "openai": "#6ee7b7",
-}
-
-
-# Centralized RGB palette for 16x16 & 8x8 sprites
+# Centralized RGB palette for 16x16, 8x4, and 8x8 sprites.
+# Mascot's amber eyes (#ffb000) stay strictly inside the robot sprite.
 PIXEL_RGB_PALETTE: Dict[str, Optional[RgbTuple]] = {
     " ": None,
     ".": (215, 198, 178),
     "=": (160, 140, 120),
     "#": (20, 24, 32),
-    "O": (255, 176, 0),     # Match amber highlight eyes (#ffb000)
-    "W": (230, 237, 245),   # Match L1 white-slate (#e6edf5)
-    "R": (255, 97, 113),    # Semantic crimson
-    "G": (57, 255, 136),    # Semantic green
-    "C": (0, 229, 255),     # Primary cyan chrome
+    "O": (245, 165, 36),    # Amber eyes / single antenna tip
+    "W": (230, 237, 245),   # L1 highlight
+    "R": (255, 93, 108),    # Semantic danger (#ff5d6c)
+    "G": (61, 220, 151),    # Semantic ok (#3ddc97)
+    "C": (0, 229, 255),     # Primary cyan (#00e5ff)
     "B": (40, 100, 210),
-    "U": (255, 176, 0),
-    "M": (255, 102, 244),   # Magenta highlight
-    "D": (20, 29, 42),      # Raised steel (#141d2a)
-    "S": (120, 139, 160),   # Muted steel (#788ba0)
+    "U": (245, 165, 36),
+    "M": (255, 61, 242),    # Brand magenta (#ff3df2)
+    "D": (20, 29, 42),      # Raised surface
+    "S": (132, 144, 157),   # Muted neutral
 }
 
 STATE_TINTS: Dict[str, Dict[str, str]] = {
-    "focus": {"accent_token": "accent", "pulse": ""},
-    "coding": {"accent_token": "accent", "pulse": ""},
-    "thinking": {"accent_token": "secondary", "pulse": "O->M"},
+    "focus": {"accent_token": "primary", "pulse": ""},
+    "coding": {"accent_token": "primary", "pulse": ""},
+    "thinking": {"accent_token": "primary", "pulse": "O->C"},
     "learning": {"accent_token": "success", "pulse": ""},
-    "building": {"accent_token": "accent", "pulse": ""},
+    "building": {"accent_token": "primary", "pulse": ""},
     "analyzing": {"accent_token": "primary", "pulse": ""},
-    "deploying": {"accent_token": "accent", "pulse": ""},
+    "deploying": {"accent_token": "primary", "pulse": ""},
     "connected": {"accent_token": "primary", "pulse": ""},
     "happy": {"accent_token": "success", "pulse": ""},
     "listening": {"accent_token": "primary", "pulse": "O->C"},
     "writing": {"accent_token": "text", "pulse": ""},
     "reading": {"accent_token": "primary", "pulse": ""},
-    "teaching": {"accent_token": "accent", "pulse": ""},
-    "idle": {"accent_token": "accent", "pulse": ""},
+    "teaching": {"accent_token": "primary", "pulse": ""},
+    "idle": {"accent_token": "primary", "pulse": ""},
     "healing": {"accent_token": "success", "pulse": "O->G"},
-    "evolving": {"accent_token": "secondary", "pulse": "O->M"},
+    "evolving": {"accent_token": "primary", "pulse": "O->C"},
     "alert": {"accent_token": "danger", "pulse": "O->R"},
     "sleeping": {"accent_token": "muted", "pulse": "O->S"},
 }
@@ -225,7 +225,6 @@ def blend_rgb(fg: RgbTuple, bg: RgbTuple, alpha: float) -> RgbTuple:
 
 
 def blend_hex(fg_hex: str, bg_hex: str, alpha: float) -> str:
-    """Alpha-blend `fg_hex` onto `bg_hex` (used for 35% & 12% faked glow halos)."""
     return rgb_to_hex(blend_rgb(hex_to_rgb(fg_hex), hex_to_rgb(bg_hex), alpha))
 
 
@@ -249,11 +248,7 @@ def _srgb_linearize(channel: int) -> float:
 
 def relative_luminance(hex_color: str) -> float:
     r, g, b = hex_to_rgb(hex_color)
-    return (
-        0.2126 * _srgb_linearize(r)
-        + 0.7152 * _srgb_linearize(g)
-        + 0.0722 * _srgb_linearize(b)
-    )
+    return 0.2126 * _srgb_linearize(r) + 0.7152 * _srgb_linearize(g) + 0.0722 * _srgb_linearize(b)
 
 
 def wcag_contrast_ratio(fg_hex: str, bg_hex: str) -> float:
@@ -261,6 +256,18 @@ def wcag_contrast_ratio(fg_hex: str, bg_hex: str) -> float:
     l2 = relative_luminance(bg_hex)
     hi, lo = max(l1, l2), min(l1, l2)
     return (hi + 0.05) / (lo + 0.05)
+
+
+def hue_bucket_30(hex_color: str) -> Optional[int]:
+    """
+    Return the 30-degree HSV hue bucket (0..11) for non-neutral colors, or None
+    for neutral colors (low saturation / dark background tones).
+    """
+    r, g, b = hex_to_rgb(hex_color)
+    h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+    if s < 0.28 or v < 0.20:
+        return None
+    return int((h * 360.0) // 30.0) % 12
 
 
 def detect_color_mode(force_ascii: bool = False) -> str:
@@ -296,26 +303,26 @@ def rgb_to_ansi_256(r: int, g: int, b: int) -> int:
 
 def build_hud_css(theme: ThemePalette) -> str:
     """
-    Generate v2 Mission Control Textual CSS:
-    - Square outer frame on Screen + TopBar + Footer
-    - Rounded borders (`round`) on inner HUD cards
-    - Depth via surfaces (#0a0e14 -> #0f1620 -> #141d2a), 1-cell padding, 1-row gap
-    - Strict width containment (`overflow-x: hidden`) so right borders never clip
+    Unslopped v2.1 CSS:
+    - NO outer border on Screen, NO bordered message cards, NO resting rail borders.
+    - Regions separated cleanly by surface tint (#0a0e14 / #0f1620 / #141d2a) + 1-cell gutters.
+    - Borders ONLY on focused element and focused composer.
+    - Right rail never scrolls (`overflow-y: hidden`); center scrollbar is 1 col wide.
     """
     return f"""
 Screen {{
     background: {theme.bg};
     color: {theme.text};
     layout: vertical;
-    border: solid {theme.border};
+    border: none;
     overflow-x: hidden;
 }}
 
 HeaderBar {{
     dock: top;
-    height: 6;
-    background: {theme.panel};
-    border-bottom: solid {theme.border};
+    height: 1;
+    background: {theme.panel_alt};
+    border: none;
     padding: 0 1;
     overflow-x: hidden;
 }}
@@ -324,21 +331,28 @@ InputBar {{
     dock: bottom;
     height: auto;
     min-height: 4;
-    max-height: 11;
-    background: {theme.panel};
-    border-top: solid {theme.border};
+    max-height: 13;
+    background: {theme.bg};
+    border: none;
     padding: 0 1;
+    overflow-x: hidden;
+}}
+
+#walker-track {{
+    height: 2;
+    width: 1fr;
+    background: {theme.bg};
     overflow-x: hidden;
 }}
 
 #composer-box {{
     height: auto;
     background: {theme.panel_alt};
-    border: round {theme.border};
+    border: round {theme.panel_alt};
     padding: 0 1;
 }}
 
-#composer-box.flash-submit {{
+#composer-box:focus-within {{
     border: round {theme.primary};
 }}
 
@@ -347,16 +361,36 @@ InputBar {{
     width: 1fr;
     background: {theme.bg};
     overflow-x: hidden;
+    overflow-y: hidden;
+}}
+
+#hero-stage {{
+    height: 1fr;
+    width: 1fr;
+    align: center middle;
+    content-align: center middle;
+    background: {theme.bg};
+    padding: 1 2;
+    overflow: hidden;
 }}
 
 #hud-grid {{
     layout: grid;
     grid-size: 3 1;
-    grid-columns: 24 1fr 30;
+    grid-columns: 24 1fr 24;
     grid-gutter: 1;
     height: 1fr;
     padding: 1 1 0 1;
     overflow-x: hidden;
+    display: none;
+}}
+
+#hud-grid.active {{
+    display: block;
+}}
+
+#hero-stage.hidden {{
+    display: none;
 }}
 
 #hud-grid.compact {{
@@ -374,29 +408,54 @@ InputBar {{
     padding: 0 1;
 }}
 
-.hud-rail {{
+#left-rail {{
     height: 1fr;
-    overflow-y: auto;
-    overflow-x: hidden;
+    background: {theme.panel};
+    padding: 1 1;
+    overflow: hidden;
 }}
 
 #center-rail {{
     height: 1fr;
+    background: {theme.bg};
+    overflow-y: hidden;
     overflow-x: hidden;
+}}
+
+#right-rail {{
+    height: 1fr;
+    background: {theme.panel};
+    padding: 1 1;
+    overflow: hidden;
+}}
+
+#reasoning-stream-panel {{
+    height: 1fr;
+    background: {theme.bg};
+    border: none;
+    padding: 0 1;
+    scrollbar-size-vertical: 1;
+    scrollbar-color: {theme.muted} {theme.panel};
+    scrollbar-background: {theme.panel};
+}}
+
+#reasoning-stream-panel:focus {{
+    border: round {theme.primary};
 }}
 
 .hud-panel {{
     background: {theme.panel};
-    border: round {theme.border};
-    padding: 0 1;
+    border: none;
+    padding: 0;
     margin-bottom: 1;
     width: 1fr;
-    overflow-x: hidden;
+    height: auto;
+    overflow: hidden;
 }}
 
 .hud-panel:focus-within, .hud-panel:focus {{
     background: {theme.panel_alt};
-    border: round {theme.border_focus};
+    border: round {theme.primary};
 }}
 
 .hud-panel.maximized {{
@@ -405,9 +464,9 @@ InputBar {{
 }}
 
 .hud-panel.collapsed {{
-    height: 3;
-    min-height: 3;
-    max-height: 3;
+    height: 1;
+    min-height: 1;
+    max-height: 1;
     overflow: hidden;
 }}
 
@@ -417,10 +476,10 @@ InputBar {{
 
 DebugPane {{
     dock: bottom;
-    height: 8;
+    height: 7;
     display: none;
     background: {theme.panel_alt};
-    border-top: solid {theme.accent};
+    border-top: solid {theme.primary};
     padding: 0 1;
     overflow-y: auto;
     overflow-x: hidden;
@@ -434,7 +493,7 @@ ErrorBanner {{
     height: auto;
     display: none;
     background: {theme.panel_alt};
-    border: round {theme.danger};
+    border: none;
     color: {theme.danger};
     padding: 0 1;
 }}
@@ -444,7 +503,6 @@ ErrorBanner.visible {{
 }}
 
 ErrorBanner.recovered {{
-    border: round {theme.success};
     color: {theme.success};
 }}
 
@@ -452,9 +510,9 @@ ToastCenter {{
     layer: overlay;
     dock: top;
     align: right top;
-    width: 44;
+    width: 40;
     height: auto;
-    margin: 6 2 0 0;
+    margin: 2 2 0 0;
     background: transparent;
 }}
 
@@ -469,7 +527,7 @@ CommandPalette {{
     max-width: 94%;
     max-height: 22;
     background: {theme.panel_alt};
-    border: round {theme.border_focus};
+    border: round {theme.primary};
     padding: 1 2;
 }}
 
@@ -483,12 +541,12 @@ ToolCallApproval {{
     max-width: 94%;
     height: auto;
     background: {theme.panel_alt};
-    border: round {theme.accent};
+    border: round {theme.primary};
     padding: 1 2;
 }}
 
 #approval-card.pulse-alt {{
-    border: round {theme.secondary};
+    border: round {theme.warn};
 }}
 
 #help-card {{
@@ -496,7 +554,7 @@ ToolCallApproval {{
     max-width: 94%;
     height: auto;
     background: {theme.panel_alt};
-    border: round {theme.border_focus};
+    border: round {theme.primary};
     padding: 1 2;
 }}
 """

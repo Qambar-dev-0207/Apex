@@ -19,7 +19,7 @@ from src.ui.widgets.command_palette import CommandPalette, HelpModal
 @pytest.mark.asyncio
 async def test_shell_breakpoints_and_auto_pause():
     bus = EventBus()
-    app = ApexHudApp(bus=bus, simulator=False, skip_boot=True)
+    app = ApexHudApp(bus=bus, simulator=False, skip_boot=True, start_in_work=True)
     async with app.run_test(size=(160, 48)) as pilot:
         await pilot.pause()
         assert app.layout_mode == "full"

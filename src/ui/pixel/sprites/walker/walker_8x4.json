@@ -1,0 +1,44 @@
+{
+  "name": "walker_8x4",
+  "width": 8,
+  "height": 4,
+  "ascii": "o",
+  "frames": [
+    {
+      "duration_ms": 340,
+      "grid": [
+        "   OO   ",
+        "  CCCC  ",
+        " .####. ",
+        "  =  =  "
+      ]
+    },
+    {
+      "duration_ms": 220,
+      "grid": [
+        "   OO   ",
+        "  CCCC  ",
+        " .####. ",
+        " =    = "
+      ]
+    },
+    {
+      "duration_ms": 220,
+      "grid": [
+        "   CC   ",
+        "  CCCC  ",
+        " .####. ",
+        "   ==   "
+      ]
+    },
+    {
+      "duration_ms": 500,
+      "grid": [
+        "   SS   ",
+        "  SSSS  ",
+        " .####. ",
+        "  ====  "
+      ]
+    }
+  ]
+}

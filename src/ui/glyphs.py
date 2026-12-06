@@ -1,18 +1,19 @@
 """
-Single canonical glyph table for APEX Armory HUD v2.
+Single canonical glyph table for APEX Armory HUD v2.1.
 
-Rule: Every single glyph exported here MUST have `rich.cells.cell_len(g) == 1`.
-No emoji, no ambiguous-width symbols, and no inline box/icon literals scattered
-through widgets.
+Rule: Every glyph exported here MUST have `rich.cells.cell_len(g) == 1`, and MUST NOT
+have East-Asian Wide/Fullwidth width (`W`/`F`) or emoji presentation.
+Block elements, box-drawing chars, ●, and ◆ render single-width cleanly in
+Windows Terminal and Unix terminals.
 """
 
 from __future__ import annotations
 
+import unicodedata
 from typing import Dict, Tuple
 
 from rich.cells import cell_len
 
-# Core single-cell glyphs (verified cell_len == 1)
 DOT_FILLED = "●"
 DOT_HOLLOW = "○"
 DOT_BULLET = "•"
@@ -25,16 +26,14 @@ CROSS = "✗"
 RETRY = "↻"
 WARN_BANG = "!"
 
-# Pills & gutters
 PILL_LEFT = "▐"
 PILL_RIGHT = "▌"
 GUTTER_BAR = "▎"
 PROMPT_ARROW = "❯"
 CARET_BLOCK = "▌"
-RETURN_KEY = "⏎"
-CTRL_CARET = "^"
+RETURN_KEY = "↵"
+SHADOW_LINE = "▔"
 
-# Box drawing (inner rounded cards & outer square borders)
 BOX_TL = "╭"
 BOX_TR = "╮"
 BOX_BL = "╰"
@@ -43,10 +42,7 @@ BOX_H = "─"
 BOX_V = "│"
 TREE_TEE = "├"
 TREE_LAST = "└"
-TREE_V = "│"
-TREE_H = "─"
 
-# Half-blocks (canonical wordmark & pixel sprites)
 HALF_TOP = "▀"
 HALF_BOT = "▄"
 FULL_BLOCK = "█"
@@ -54,10 +50,10 @@ SHADE_LIGHT = "░"
 SHADE_MED = "▒"
 SHADE_DARK = "▓"
 
-# Single unified spinner cycle & tool completion morph sequence
 SPINNER_ORBIT: Tuple[str, ...] = ("◐", "◓", "◑", "◒")
 TOOL_MORPH: Tuple[str, ...] = ("◦", "○", "●", "✓")
 SPARK_LEVELS: Tuple[str, ...] = ("▁", "▂", "▃", "▄", "▅", "▆", "▇", "█")
+EIGHTH_BLOCKS: Tuple[str, ...] = (" ", "▏", "▎", "▍", "▌", "▋", "▊", "▉", "█")
 
 ASCII_MAP: Dict[str, str] = {
     DOT_FILLED: "*",
@@ -75,6 +71,7 @@ ASCII_MAP: Dict[str, str] = {
     PROMPT_ARROW: ">",
     CARET_BLOCK: "_",
     RETURN_KEY: "RET",
+    SHADOW_LINE: "-",
     BOX_TL: "+",
     BOX_TR: "+",
     BOX_BL: "+",
@@ -107,6 +104,7 @@ ALL_SINGLE_GLYPHS: Tuple[str, ...] = (
     PROMPT_ARROW,
     CARET_BLOCK,
     RETURN_KEY,
+    SHADOW_LINE,
     BOX_TL,
     BOX_TR,
     BOX_BL,
@@ -124,19 +122,33 @@ ALL_SINGLE_GLYPHS: Tuple[str, ...] = (
     *SPINNER_ORBIT,
     *TOOL_MORPH,
     *SPARK_LEVELS,
+    *EIGHTH_BLOCKS[1:],
 )
 
 
 def g(glyph: str, ascii_mode: bool = False) -> str:
-    """Return glyph or its clean ASCII substitute when `--ascii` is enabled."""
     if not ascii_mode:
         return glyph
     return ASCII_MAP.get(glyph, glyph)
 
 
+def is_emoji_or_wide(ch: str) -> bool:
+    if unicodedata.east_asian_width(ch) in ("W", "F"):
+        return True
+    cp = ord(ch)
+    # Supplemental emoji / pictographs & classic color-emoji presentation symbols
+    if 0x1F000 <= cp <= 0x1FAFF:
+        return True
+    if cp in (0x2705, 0x274C, 0x274E, 0x2728, 0x26A0, 0x26A1, 0x2757, 0x2753):
+        return True
+    return False
+
+
 def verify_all_glyphs() -> None:
-    """Assert every glyph in `ALL_SINGLE_GLYPHS` is strictly 1 terminal cell wide."""
+    """Assert every glyph has `cell_len == 1` and zero emoji-presentation or East-Asian Wide chars."""
     for ch in ALL_SINGLE_GLYPHS:
         w = cell_len(ch)
         if w != 1:
             raise AssertionError(f"Glyph {ch!r} (U+{ord(ch):04X}) has cell_len={w}, expected 1")
+        if is_emoji_or_wide(ch):
+            raise AssertionError(f"Glyph {ch!r} (U+{ord(ch):04X}) is emoji or East-Asian Wide")

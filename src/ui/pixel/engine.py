@@ -227,15 +227,14 @@ def render_wordmark(
     scale: int = 1,
     theme_name: str = "armory",
     color_mode: Optional[str] = None,
-    surface: str = "panel",
+    surface: str = "bg",
     sweep_pos: Optional[float] = None,
-    glow: bool = True,
+    glow: bool = False,
     flash: bool = False,
 ) -> Text:
     """
-    Render the canonical APEX wordmark with left-to-right cyan -> magenta gradient,
-    clean half-block silhouette (`▀`/`▄`/`█`), and subtle background halo glow that
-    never fills inside letter cutouts.
+    Render the canonical APEX wordmark with left-to-right cyan -> magenta gradient
+    and crisp half-block lit pixels only (no dark shadow/halo cells in v2.1).
     """
     mode = color_mode or detect_color_mode()
     if mode == "ascii":
@@ -248,71 +247,42 @@ def render_wordmark(
     c1 = hex_to_rgb(t.primary)
     c2 = hex_to_rgb(t.secondary)
     white = hex_to_rgb(t.text)
-    bg_rgb = hex_to_rgb(getattr(t, surface, t.panel))
 
     on_mask = [[(c < len(bmp[r]) and bmp[r][c] == "#") for c in range(w)] for r in range(h)]
     fg_pixels: List[List[Optional[RgbTuple]]] = [[None] * w for _ in range(h)]
-    halo_bg: List[List[Optional[RgbTuple]]] = [[None] * w for _ in range(h)]
 
     for r in range(h):
         for c in range(w):
-            grad = interpolate_rgb(c1, c2, c / max(1, w - 1))
             if on_mask[r][c]:
+                grad = interpolate_rgb(c1, c2, c / max(1, w - 1))
                 col = white if flash else grad
                 if sweep_pos is not None:
                     band = abs((c / max(1, w - 1)) - sweep_pos)
                     if band < 0.08:
                         col = blend_rgb(white, grad, 1.0 - (band / 0.08))
                 fg_pixels[r][c] = col
-            elif glow and mode == "truecolor":
-                near1 = any(
-                    0 <= r + dr < h and 0 <= c + dc < w and on_mask[r + dr][c + dc]
-                    for dr in (-1, 0, 1)
-                    for dc in (-1, 0, 1)
-                    if (dr != 0 or dc != 0)
-                )
-                if near1:
-                    halo_bg[r][c] = blend_rgb(grad, bg_rgb, 0.35)
-                else:
-                    near2 = any(
-                        0 <= r + dr < h and 0 <= c + dc < w and on_mask[r + dr][c + dc]
-                        for dr in (-2, -1, 0, 1, 2)
-                        for dc in (-2, -1, 0, 1, 2)
-                        if 1 < abs(dr) + abs(dc) <= 2
-                    )
-                    if near2:
-                        halo_bg[r][c] = blend_rgb(grad, bg_rgb, 0.12)
 
-    num_rows = (h + 1) // 2
+    return render_rgb_pixels(fg_pixels, color_mode=mode, ascii_fallback="APEX")
+
+
+def render_wordmark_inline(
+    *,
+    theme_name: str = "armory",
+    color_mode: Optional[str] = None,
+    letter_spaced: bool = True,
+) -> Text:
+    """1-row letter-spaced cyan -> magenta gradient 'A P E X' for the 1-row HeaderBar."""
+    mode = color_mode or detect_color_mode()
+    label = "A P E X" if letter_spaced else "APEX"
+    t = get_theme(theme_name)
+    if mode == "ascii":
+        return Text(label)
+    c1 = hex_to_rgb(t.primary)
+    c2 = hex_to_rgb(t.secondary)
     out = Text()
-    for r in range(num_rows):
-        r1, r2 = r * 2, r * 2 + 1
-        for c in range(w):
-            f1 = fg_pixels[r1][c] if r1 < h else None
-            f2 = fg_pixels[r2][c] if r2 < h else None
-            b1 = halo_bg[r1][c] if r1 < h else None
-            b2 = halo_bg[r2][c] if r2 < h else None
-
-            if f1 is not None and f2 is not None:
-                c1_r, c2_r = _resolve_color(f1, mode), _resolve_color(f2, mode)
-                if f1 == f2:
-                    out.append("\u2588", style=Style(color=c1_r))
-                else:
-                    out.append("\u2580", style=Style(color=c1_r, bgcolor=c2_r))
-            elif f1 is not None:
-                c1_r = _resolve_color(f1, mode)
-                bg_c = _resolve_color(b2, mode) if b2 is not None else None
-                out.append("\u2580", style=Style(color=c1_r, bgcolor=bg_c))
-            elif f2 is not None:
-                c2_r = _resolve_color(f2, mode)
-                bg_c = _resolve_color(b1, mode) if b1 is not None else None
-                out.append("\u2584", style=Style(color=c2_r, bgcolor=bg_c))
-            else:
-                bg_mix = b1 or b2
-                bg_c = _resolve_color(bg_mix, mode) if bg_mix is not None else None
-                out.append(" ", style=Style(bgcolor=bg_c) if bg_c else None)
-        if r < num_rows - 1:
-            out.append("\n")
+    for idx, ch in enumerate(label):
+        col = _resolve_color(interpolate_rgb(c1, c2, idx / max(1, len(label) - 1)), mode)
+        out.append(ch, style=Style(color=col, bold=True))
     return out
 
 
@@ -373,14 +343,21 @@ def apply_eye_focus_shift(grid: Sequence[str], look_dir: str) -> List[str]:
 
 
 def apply_antenna_blink(grid: Sequence[str], phase_on: bool) -> List[str]:
+    """Single amber tip + muted stem on idle/focus mascot."""
     out = list(grid)
     if not out:
         return out
     chars = list(out[0])
     if len(chars) >= 8:
-        chars[6] = "C" if phase_on else "S"
-        chars[7] = "C" if phase_on else "S"
+        chars[6] = "O" if phase_on else "C"
+        chars[7] = "O" if phase_on else "C"
         out[0] = "".join(chars)
+    if len(out) >= 2:
+        row1 = list(out[1])
+        if len(row1) >= 8 and row1[6] in ("|", " "):
+            row1[6] = "S"
+            row1[7] = "S"
+            out[1] = "".join(row1)
     return out
 
 
@@ -414,6 +391,16 @@ def dissolve_grids(prev_grid: Sequence[str], next_grid: Sequence[str], step: int
     return blended
 
 
+def scale_grid(grid: Sequence[str], factor: int = 2) -> List[str]:
+    """Integer nearest-neighbor upscale (2x turns 16x16 into 32x32 pixels -> 32x16 half-blocks)."""
+    if factor <= 1:
+        return list(grid)
+    out: List[str] = []
+    for row in grid:
+        wide = "".join(ch * factor for ch in row)
+        for _ in range(factor):
+            out.append(wide)
+    return out
 def extract_mini_face(grid: Sequence[str]) -> List[str]:
     """Crop the 8x8 visor+antenna area for the compact MINI presence (renders 8x4 cells)."""
     rows = []
@@ -432,6 +419,25 @@ class SpriteLibrary:
         self._logo_cache: Optional[SpriteAnimation] = None
         self._icons_cache: Optional[Dict[str, Tuple[List[str], str]]] = None
         self._swarm_cache: Optional[Dict[str, SpriteAnimation]] = None
+        self._walker_cache: Optional[SpriteAnimation] = None
+
+    def get_walker(self) -> SpriteAnimation:
+        if self._walker_cache is not None:
+            return self._walker_cache
+        path = self.base_dir / "walker" / "walker_8x4.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        frames = [
+            SpriteFrame(duration_ms=int(f.get("duration_ms", 260)), grid=list(f.get("grid", [])))
+            for f in data.get("frames", [])
+        ] or [SpriteFrame(duration_ms=300, grid=["  OO  ", " CCCC ", ".####.", " =  = "])]
+        self._walker_cache = SpriteAnimation(
+            name="walker_8x4",
+            width=int(data.get("width", 8)),
+            height=int(data.get("height", 4)),
+            frames=frames,
+            ascii_fallback=str(data.get("ascii", "o")),
+        )
+        return self._walker_cache
 
     def available_mascot_states(self) -> List[str]:
         mascot_dir = self.base_dir / "mascot"
@@ -656,6 +662,7 @@ class MascotAnimator:
         theme_name: str = "armory",
         frame_zero_exact: bool = False,
         mini: bool = False,
+        scale: int = 1,
         scanline_rows: Optional[int] = None,
     ) -> Text:
         anim = self.library.get_mascot(self.state)
@@ -664,6 +671,8 @@ class MascotAnimator:
             grid = [row if idx < scanline_rows else (" " * len(row)) for idx, row in enumerate(grid)]
         if mini:
             grid = extract_mini_face(grid)
+        elif scale > 1:
+            grid = scale_grid(grid, factor=scale)
 
         return render_grid(
             grid,
@@ -671,5 +680,5 @@ class MascotAnimator:
             state=self.state,
             theme_name=theme_name,
             ascii_fallback=anim.ascii_fallback,
-            eye_glow=(not frame_zero_exact and not mini),
+            eye_glow=(not frame_zero_exact and not mini and scale == 1),
         )

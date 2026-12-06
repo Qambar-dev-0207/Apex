@@ -54,9 +54,11 @@ class TaskDagView(Static):
         self.edges: List[Tuple[int, int]] = []
         self.selected_node_id: Optional[int] = None
         self.inspector_open: bool = False
+        self.compact_summary: bool = False
         self._flow_phase: int = 0
         self._dirty: bool = True
         self._unsubs = []
+        self.display = False
 
     def on_mount(self) -> None:
         self._unsubs = [self.bus.subscribe(TaskGraphUpdated, self._on_dag)]
@@ -150,29 +152,36 @@ class TaskDagView(Static):
         self._dirty = False
         t = get_theme(self.theme_name)
 
-        hdr = Text(no_wrap=True)
-        hdr.append("TASK DAG", style=f"bold {t.text}")
-        if self.nodes:
-            hdr.append(f"  {len(self.nodes)}", style=t.muted)
-
         if not self.nodes:
-            self.update(Group(hdr, Text("no active graph", style=t.muted)))
+            self.display = False
+            self.update("")
+            return
+        self.display = True
+
+        done_cnt = sum(1 for n in self.nodes.values() if str(n.get("status", "")).lower() == "done")
+        hdr = Table.grid(expand=True)
+        hdr.add_column(ratio=1, no_wrap=True)
+        hdr.add_column(justify="right", width=6, no_wrap=True)
+        hdr.add_row(Text("TASK DAG", style=t.muted), Text(f"{done_cnt}/{len(self.nodes)}", style=t.text))
+
+        if self.compact_summary:
+            self.update(hdr)
             return
 
         tbl = Table.grid(expand=True)
         tbl.add_column(ratio=1, no_wrap=True)
         tbl.add_column(justify="right", width=5, no_wrap=True)
 
-        ordered = [self.nodes[k] for k in sorted(self.nodes.keys())][:6]
+        ordered = [self.nodes[k] for k in sorted(self.nodes.keys())][:5]
         for idx, node in enumerate(ordered):
             nid = node.get("id")
             st = str(node.get("status", "pending")).lower()
             is_last = idx == len(ordered) - 1
             deps = node.get("deps") or []
             prefix = (g(TREE_LAST if is_last else TREE_TEE, self.ascii_mode) + g(DOT_FILLED if st == "running" else DOT_HOLLOW, self.ascii_mode)) if deps else g(DIAMOND_FILLED, self.ascii_mode)
-            col = t.primary if st == "running" else (t.success if st == "done" else (t.danger if st == "failed" else (t.accent if st == "retrying" else t.muted)))
+            col = t.primary if st == "running" else (t.success if st == "done" else (t.danger if st == "failed" else (t.warn if st == "retrying" else t.muted)))
 
-            desc = str(node.get("description", ""))[:16]
+            desc = str(node.get("description", ""))[:13]
             left = Text(no_wrap=True)
             left.append(f"{prefix} ", style=col)
             left.append(desc, style=f"bold {t.text}" if nid == self.selected_node_id else t.text_secondary)
@@ -182,7 +191,7 @@ class TaskDagView(Static):
             elif st == "failed":
                 right = Text(g(CROSS, self.ascii_mode), style=t.danger)
             elif st == "retrying":
-                right = Text(g(RETRY, self.ascii_mode), style=t.accent)
+                right = Text(g(RETRY, self.ascii_mode), style=t.warn)
             elif st == "running":
                 bar = g(SHADE_DARK, self.ascii_mode) * 2 + g(SHADE_LIGHT, self.ascii_mode)
                 right = Text(bar, style=t.primary)

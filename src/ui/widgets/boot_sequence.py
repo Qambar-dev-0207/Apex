@@ -278,7 +278,7 @@ class BootSequence(ModalScreen[None]):
             color_mode=self.color_mode,
             surface="panel_alt",
             sweep_pos=sweep,
-            glow=True,
+            glow=False,
             flash=flash,
         )
         full_tag = f"THINK {dot} BUILD {dot} EVOLVE"

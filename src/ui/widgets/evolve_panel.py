@@ -26,9 +26,11 @@ class EvolvePanel(Static):
         self.theme_name = theme_name
         self.proposals: Dict[str, EvolveProposal] = {}
         self.selected_id: Optional[str] = None
+        self.compact_summary: bool = False
         self.timeline: List[str] = []
         self._dirty: bool = True
         self._unsubs = []
+        self.display = False
 
     def on_mount(self) -> None:
         self._unsubs = [self.bus.subscribe(EvolveProposal, self._on_proposal)]
@@ -97,26 +99,19 @@ class EvolvePanel(Static):
         self._dirty = False
         t = get_theme(self.theme_name)
 
-        hdr = Text("EVOLVE // ", style=t.muted)
-        hdr.append(f"{len(self.proposals)} PROPOSALS", style=f"bold {t.secondary if self.proposals else t.muted}")
-
         if not self.selected_id or self.selected_id not in self.proposals:
-            self.update(Group(hdr, Text("Run /evolve to queue AST diffs", style=t.muted)))
+            self.display = False
+            self.update("")
+            return
+        self.display = True
+
+        hdr = Text(f"EVOLVE  {len(self.proposals)}", style=t.muted, no_wrap=True)
+        cur = self.proposals[self.selected_id]
+        if self.compact_summary:
+            self.update(Text(f"EVOLVE  {cur.proposal_id} [{cur.status}]", style=t.muted, no_wrap=True))
             return
 
-        cur = self.proposals[self.selected_id]
-        meta = Text()
-        meta.append(f"P{cur.priority} {cur.title[:28]} ", style=f"bold {t.text}")
-        meta.append(f"[{cur.status}]\n", style=t.success if cur.status == "accepted" else t.accent)
-        meta.append(f"{cur.target_file[:32]}\n", style=t.muted)
-
-        diff = Text()
-        for raw in (cur.diff_text or "").splitlines()[:6]:
-            style = t.success if raw.startswith("+") else (t.danger if raw.startswith("-") else t.muted)
-            diff.append(raw[:34] + "\n", style=style)
-
-        actions = Text("[a] Accept  [r] Reject  [d] Defer", style=f"bold {t.primary}")
-        rows = [hdr, meta, diff, actions]
-        if self.timeline:
-            rows.append(Text("history: " + " | ".join(self.timeline[:2]), style=t.muted))
-        self.update(Group(*rows))
+        meta = Text(no_wrap=True)
+        meta.append(f"{cur.title[:14]} ", style=t.text_secondary)
+        meta.append(cur.status, style=t.success if cur.status == "accepted" else t.primary)
+        self.update(Group(hdr, meta))

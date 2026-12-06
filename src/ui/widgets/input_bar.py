@@ -1,11 +1,11 @@
 """
-Composer (`InputBar`) & Single Live Footer for APEX Armory HUD v2:
-- Rounded composer card with half-block mode chip (DEFAULT / GENIUS / AUTONOMOUS, Shift+Tab cycles)
-- Ghost-text slash completion hint
-- Fuzzy slash-command popup anchored ABOVE composer (with 3-frame monotonic expand)
-- Cyan submit border flash (300ms)
-- Single live footer row: context-sensitive hints, governor tier (`F3 anim:HIGH`),
-  optional `F12 dbg(N)` when debug mode active, and animated `WALKER` presence.
+Composer (`InputBar`) + 2-row `8x4` px Walker Track + 1-row Footer for APEX v2.1:
+- 2-row Walker Track directly above composer rendering the `8x4` (8x2 cells) sprite
+  standing on the composer's top border. Hidden when slash popup open or width < 100.
+  ZERO "walker" text label.
+- Mode chip: dim/outlined for DEFAULT, filled cyan for GENIUS/AUTONOMOUS (`Shift+Tab`).
+- Border on composer ONLY when focused.
+- Footer: max 4 context-sensitive hints left + right-aligned `anim <TIER>` in L3 muted.
 """
 
 from __future__ import annotations
@@ -21,43 +21,31 @@ from textual.events import Key
 from textual.widgets import Input, OptionList, Static
 
 from src.ui.events import AgentStateChanged, EventBus, InputSubmitted
-from src.ui.glyphs import (
-    ARROW_RIGHT,
-    DOT_BULLET,
-    PILL_LEFT,
-    PILL_RIGHT,
-    PROMPT_ARROW,
-    RETURN_KEY,
-    SHADE_DARK,
-    SHADE_LIGHT,
-    SHADE_MED,
-    g,
-)
-from src.ui.theme import blend_hex, get_theme
+from src.ui.glyphs import DOT_BULLET, PROMPT_ARROW, RETURN_KEY, g
+from src.ui.pixel.engine import SpriteLibrary, render_grid
+from src.ui.theme import get_theme
 
-MODES: Tuple[str, ...] = ("DEFAULT", "GENIUS", "AUTONOMOUS")
+MODES: Tuple[str, ...] = ("default", "genius", "autonomous")
 
 SLASH_COMMANDS: List[Tuple[str, str]] = [
-    ("/analyze", "Deep codebase AST + dependency analysis via CodeCompass"),
-    ("/status", "Inspect orchestrator layers, memory, and spend"),
-    ("/genius", "Switch to deep reasoning + dual verification"),
-    ("/economy", "Enable low-cost fast routing mode"),
-    ("/default", "Restore balanced default routing"),
-    ("/swarm", "Dispatch parallel researcher / file / coder swarm"),
-    ("/compass", "Build or query AST CodeCompass symbol index"),
-    ("/evolve", "Run SelfEvolver scan and inspect diffs"),
-    ("/mcp", "Inspect connected MCP servers and latencies"),
-    ("/clear", "Clear conversation and tool output panes"),
-    ("/theme", "Cycle color themes (F2)"),
-    ("/anim", "Cycle Animation Governor tier (F3)"),
-    ("/sim", "Replay offline simulator scenario"),
-    ("/help", "Open keybinding reference (F1)"),
-    ("/quit", "Exit HUD & print transcript to normal buffer"),
+    ("/analyze", "CodeCompass AST dependency map"),
+    ("/web", "Web research across engines"),
+    ("/genius", "Deep reasoning with critique"),
+    ("/project", "Switch or create workspace"),
+    ("/compass", "Build AST CodeCompass index"),
+    ("/swarm", "Dispatch specialist agent swarm"),
+    ("/evolve", "SelfEvolver scan and proposals"),
+    ("/mcp", "MCP server tools and health"),
+    ("/clear", "Clear center conversation"),
+    ("/theme", "Cycle color palette"),
+    ("/anim", "Cycle governor tier"),
+    ("/help", "Keybinding reference"),
+    ("/quit", "Exit to normal buffer transcript"),
 ]
 
 
 class InputBar(Vertical):
-    """Docked bottom Mission Control composer + single live status footer."""
+    """Docked bottom Composer with 2-row Walker Track and quiet footer."""
 
     BINDINGS = [
         Binding("shift+tab", "cycle_mode", "Cycle Mode", priority=True, show=False),
@@ -71,7 +59,6 @@ class InputBar(Vertical):
         height: auto;
         max-height: 6;
         display: none;
-        margin-bottom: 0;
     }
     #input-suggestions.open {
         display: block;
@@ -82,7 +69,7 @@ class InputBar(Vertical):
     }
     #mode-chip {
         width: auto;
-        min-width: 11;
+        min-width: 9;
     }
     #prompt-glyph {
         width: 2;
@@ -108,14 +95,18 @@ class InputBar(Vertical):
         self,
         bus: EventBus,
         *,
+        sprite_library: Optional[SpriteLibrary] = None,
         theme_name: str = "armory",
+        color_mode: str = "truecolor",
         ascii_mode: bool = False,
         governor_tier: str = "HIGH",
         debug_enabled: bool = False,
     ) -> None:
         super().__init__(id="input-bar")
         self.bus = bus
+        self.sprites = sprite_library or SpriteLibrary()
         self.theme_name = theme_name
+        self.color_mode = color_mode
         self.ascii_mode = ascii_mode
         self.governor_tier = governor_tier
         self.debug_enabled = debug_enabled
@@ -124,11 +115,13 @@ class InputBar(Vertical):
         self.history: List[str] = []
         self._hist_idx: int = -1
         self._matching_cmds: List[Tuple[str, str]] = []
-        self._flash_until: float = 0.0
         self._popup_target_rows: int = 0
         self._popup_open_since: float = 0.0
-        self._walker_frame: int = 0
+        self._layout_width: int = 150
+        self._in_hero: bool = True
         self._walker_busy: bool = False
+        self._walker_frame: int = 0
+        self._walker_col: int = 44
         self._last_activity_ts: float = time.monotonic()
         self._unsubs = []
 
@@ -137,14 +130,14 @@ class InputBar(Vertical):
         return MODES[self.mode_idx % len(MODES)]
 
     def compose(self):
-        # Slash popup anchored cleanly ABOVE composer box
         yield OptionList(id="input-suggestions")
+        yield Static("", id="walker-track")
         with Vertical(id="composer-box"):
             with Horizontal(id="input-row"):
                 yield Static("", id="mode-chip")
                 yield Static(f"{g(PROMPT_ARROW, self.ascii_mode)} ", id="prompt-glyph")
                 yield Input(
-                    placeholder="Ask APEX or type / for commands...",
+                    placeholder="Ask APEX or type / for commands",
                     id="hud-input",
                 )
                 yield Static("", id="ghost-hint")
@@ -153,6 +146,7 @@ class InputBar(Vertical):
     def on_mount(self) -> None:
         self._unsubs = [self.bus.subscribe(AgentStateChanged, self._on_agent_state)]
         self.refresh_chrome()
+        self.refresh_walker()
         self.refresh_footer()
 
     def on_unmount(self) -> None:
@@ -165,12 +159,23 @@ class InputBar(Vertical):
         busy = ev.state.lower() in ("thinking", "coding", "building", "analyzing", "deploying", "evolving", "healing")
         if busy != self._walker_busy:
             self._walker_busy = busy
-            self.refresh_footer()
+            self.refresh_walker()
 
     def set_theme_name(self, theme_name: str) -> None:
         self.theme_name = theme_name
         self.refresh_chrome()
+        self.refresh_walker()
         self.refresh_footer()
+
+    def set_width(self, width: int) -> None:
+        if width != self._layout_width:
+            self._layout_width = width
+            self.refresh_walker()
+
+    def set_hero_mode(self, in_hero: bool) -> None:
+        if in_hero != self._in_hero:
+            self._in_hero = in_hero
+            self.refresh_walker()
 
     def set_governor_tier(self, tier: str) -> None:
         if tier != self.governor_tier:
@@ -190,17 +195,48 @@ class InputBar(Vertical):
     def refresh_chrome(self) -> None:
         t = get_theme(self.theme_name)
         mode = self.current_mode
-        accent = t.secondary if mode == "GENIUS" else (t.accent if mode == "AUTONOMOUS" else t.primary)
-        bg_pill = blend_hex(accent, t.panel_alt, 0.22)
-
         chip = Text(no_wrap=True)
-        chip.append(g(PILL_LEFT, self.ascii_mode), style=bg_pill)
-        chip.append(mode, style=f"bold {accent} on {bg_pill}")
-        chip.append(g(PILL_RIGHT, self.ascii_mode) + " ", style=bg_pill)
+        if mode == "default":
+            chip.append(f" {mode} ", style=t.muted)
+        else:
+            chip.append(f" {mode} ", style=f"bold {t.bg} on {t.primary}")
+        chip.append(" ")
         self.query_one("#mode-chip", Static).update(chip)
         self.query_one("#prompt-glyph", Static).update(
             Text(f"{g(PROMPT_ARROW, self.ascii_mode)} ", style=f"bold {t.primary}")
         )
+
+    def refresh_walker(self) -> None:
+        track = self.query_one("#walker-track", Static)
+        sug_open = self.query_one("#input-suggestions", OptionList).has_class("open")
+        # Show 2-row 8x4 sprite in WORK when width >= 100 and slash popup closed
+        if self._in_hero or sug_open or self._layout_width < 100:
+            track.styles.display = "none"
+            return
+
+        track.styles.display = "block"
+        anim = self.sprites.get_walker()
+        if (time.monotonic() - self._last_activity_ts) > 60.0:
+            f_idx = min(3, len(anim.frames) - 1)
+        elif self._walker_busy and self.governor_tier != "OFF":
+            f_idx = self._walker_frame % min(3, len(anim.frames))
+        else:
+            f_idx = 0
+
+        sprite = render_grid(
+            anim.frames[f_idx].grid,
+            color_mode=self.color_mode,
+            theme_name=self.theme_name,
+            ascii_fallback=anim.ascii_fallback,
+        )
+        pad_cols = max(2, min(max(4, self._layout_width - 14), self._walker_col))
+        padded = Text()
+        for r_idx, line in enumerate(sprite.split("\n")):
+            padded.append(" " * pad_cols)
+            padded.append_text(line)
+            if r_idx == 0:
+                padded.append("\n")
+        track.update(padded)
 
     def refresh_footer(self) -> None:
         t = get_theme(self.theme_name)
@@ -210,50 +246,22 @@ class InputBar(Vertical):
 
         tbl = Table.grid(expand=True)
         tbl.add_column(ratio=1, no_wrap=True)
-        tbl.add_column(justify="right", width=18, no_wrap=True)
+        tbl.add_column(justify="right", width=16, no_wrap=True)
 
         left = Text(no_wrap=True, overflow="ellipsis")
         if sug_open:
-            left.append("↑↓ select ", style=t.text_secondary)
-            left.append(f"{ret} fill ", style=t.text_secondary)
-            left.append("Esc close", style=t.muted)
+            left.append(f"↑↓ pick {dot} {ret} fill {dot} Esc close", style=t.muted)
         else:
-            left.append(f"{ret} send ", style=t.text_secondary)
-            left.append(f"{dot} / cmds ", style=t.muted)
-            left.append(f"{dot} ⇧Tab {self.current_mode} ", style=t.muted)
-            left.append(f"{dot} ^P palette ", style=t.muted)
-            left.append(f"{dot} F3 anim:{self.governor_tier}", style=t.primary if self.governor_tier == "ULTRA" else t.muted)
+            left.append(f"{ret} send {dot} / commands {dot} ^P palette", style=t.muted)
             if self.debug_enabled or self.debug_count > 0:
-                left.append(f" {dot} F12 dbg({self.debug_count})", style=t.accent)
+                left.append(f" {dot} F12 dbg({self.debug_count})", style=t.muted)
 
-        # WALKER presence on bottom right (walks when busy, sits calm, sleeps >60s)
-        idle_s = time.monotonic() - self._last_activity_ts
-        trail = "".join(
-            g(ch, self.ascii_mode) for ch in (SHADE_LIGHT, SHADE_MED, SHADE_DARK)
-        )
-        arr = g(ARROW_RIGHT, self.ascii_mode)
-        walker = Text(justify="right", no_wrap=True)
-        if idle_s > 60.0:
-            walker.append(f"{trail} {arr} sleeper z", style=t.muted)
-        elif self._walker_busy:
-            steps = ("walker ", " walker", "walker.", ".walker")
-            walker.append(f"{trail} {arr} ", style=t.primary)
-            walker.append(steps[self._walker_frame % len(steps)], style=t.accent)
-        else:
-            walker.append(f"{trail} {arr} walker", style=t.text_secondary)
-
-        tbl.add_row(left, walker)
+        right = Text(f"anim {self.governor_tier}", style=t.muted, justify="right", no_wrap=True)
+        tbl.add_row(left, right)
         self.query_one("#hud-footer-row", Static).update(tbl)
 
     def tick_motion(self, now_ts: Optional[float] = None) -> None:
         ts = time.monotonic() if now_ts is None else now_ts
-        # Clear 300ms cyan submit border flash
-        box = self.query_one("#composer-box", Vertical)
-        if self._flash_until > 0 and ts >= self._flash_until:
-            self._flash_until = 0.0
-            box.remove_class("flash-submit")
-
-        # 3-frame popup expand height transition
         sug = self.query_one("#input-suggestions", OptionList)
         if sug.has_class("open") and self._popup_target_rows > 0:
             progress = min(1.0, (ts - self._popup_open_since) / 0.14)
@@ -261,10 +269,11 @@ class InputBar(Vertical):
             if sug.styles.max_height is None or int(sug.styles.max_height.value) != cur_h:
                 sug.styles.max_height = cur_h
 
-        # Advance walker when busy
-        if self._walker_busy and self.governor_tier != "OFF":
+        if self._walker_busy and self.governor_tier != "OFF" and not self._in_hero:
             self._walker_frame += 1
-            self.refresh_footer()
+            max_c = max(12, self._layout_width - 14)
+            self._walker_col = (self._walker_col + 1) % max_c
+            self.refresh_walker()
 
     def focus_input(self) -> None:
         self.query_one("#hud-input", Input).focus()
@@ -310,12 +319,14 @@ class InputBar(Vertical):
                 top_cmd = matches[0][0]
                 rem = top_cmd[len(q) :] if top_cmd.startswith(q) else ""
                 ghost.update(Text(rem, style=t.muted))
+                self.refresh_walker()
                 self.refresh_footer()
                 return
 
         self._matching_cmds = []
         sug.remove_class("open")
         ghost.update("")
+        self.refresh_walker()
         self.refresh_footer()
 
     async def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -330,10 +341,7 @@ class InputBar(Vertical):
         self.history.append(text)
         self._hist_idx = -1
         event.input.value = ""
-
-        # Flash composer border cyan for 300ms
-        self._flash_until = time.monotonic() + 0.30
-        self.query_one("#composer-box", Vertical).add_class("flash-submit")
+        self.refresh_walker()
         self.refresh_footer()
         await self.bus.publish(InputSubmitted(text=text, source="tui", layer_id="L1"))
 
@@ -348,6 +356,7 @@ class InputBar(Vertical):
             self.query_one("#input-suggestions", OptionList).remove_class("open")
             self.query_one("#ghost-hint", Static).update("")
             inp.focus()
+            self.refresh_walker()
             self.refresh_footer()
 
     def on_key(self, event: Key) -> None:
@@ -359,6 +368,7 @@ class InputBar(Vertical):
             inp.cursor_position = len(inp.value)
             self.query_one("#input-suggestions", OptionList).remove_class("open")
             self.query_one("#ghost-hint", Static).update("")
+            self.refresh_walker()
             event.prevent_default()
             return
         if event.key == "up" and self.history:
@@ -381,4 +391,5 @@ class InputBar(Vertical):
         elif event.key == "escape":
             self.query_one("#input-suggestions", OptionList).remove_class("open")
             self.query_one("#ghost-hint", Static).update("")
+            self.refresh_walker()
             self.refresh_footer()

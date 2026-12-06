@@ -28,6 +28,7 @@ class VoiceWaveform(Static):
         self.latest: Optional[VoiceLevel] = None
         self._dirty: bool = True
         self._unsubs = []
+        self.display = False
 
     def on_mount(self) -> None:
         self._unsubs = [self.bus.subscribe(VoiceLevel, self._on_voice)]
@@ -54,26 +55,20 @@ class VoiceWaveform(Static):
         self._dirty = False
         t = get_theme(self.theme_name)
 
-        hdr = Text("VOICE // ", style=t.muted)
         if self.latest is None or (not self.latest.connected and not self.latest.simulated):
-            hdr.append("NOT CONNECTED", style=t.muted)
-            self.update(Group(hdr, Text("mic/wake-word standby", style=t.muted)))
+            self.display = False
+            self.update("")
             return
+        self.display = True
 
         ev = self.latest
-        hdr.append("SIM" if ev.simulated else ("LISTENING" if ev.listening else "ARMED"), style=f"bold {t.accent if ev.simulated else t.success}")
-        if ev.wake_word_detected:
-            hdr.append(" [WAKE]", style=f"bold {t.secondary}")
-
-        bars = 12
+        hdr = Text("VOICE ", style=t.muted, no_wrap=True)
+        hdr.append("LISTEN" if ev.listening else "ARMED", style=t.primary)
+        bars = 10
         active_bars = int(round(max(0.0, min(1.0, ev.level)) * bars))
         on_ch = "#" if self.ascii_mode else "▮"
         off_ch = "." if self.ascii_mode else "▯"
-        wave = Text()
+        wave = Text(no_wrap=True)
         wave.append(on_ch * active_bars, style=t.primary)
         wave.append(off_ch * (bars - active_bars), style=t.muted)
-
-        items = [hdr, wave]
-        if ev.transcript:
-            items.append(Text(f'"{ev.transcript[:30]}"', style=t.text))
-        self.update(Group(*items))
+        self.update(Group(hdr, wave))

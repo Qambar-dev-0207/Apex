@@ -1,13 +1,13 @@
 """
-APEX Armory HUD v2 Textual Application Shell (`ApexHudApp`).
+APEX Armory HUD v2.1 Textual Application Shell (`ApexHudApp`).
 
-Mission Control layout:
-- Alt-screen full-screen Textual app owning every terminal cell
-- >= 140 cols: 3-column HUD (Mascot FULL + LayerGrid | Conversation | Right Ops Rail)
-- 100-139 cols: 2-column compact HUD (Mascot MINI + LayerGrid | Tabbed Stream / Right Rail)
-- < 100 cols: Single-pane tabbed layout
-- Time-based AnimationGovernor (ULTRA / HIGH / LOW / OFF), F3 override, F12 DebugPane
-- Focus-tracking mascot eyes, modal dimming, error red-flash, exit normal-buffer transcript.
+Unified HERO <-> WORK architecture inside one container tree (no screen swap):
+- HERO (default when no messages yet): centered HeroStage scaling by terminal rows
+  (>=42 mascot x2 + wordmark x2; 30-41 mascot x1 + wordmark x2; <30 wordmark x1).
+- WORK (on first submit or content): 400ms in_out_cubic morph + 60ms rail stagger.
+  Left rail (Mascot + 4x6 LayerGrid) | Center (borderless scrolling conversation) |
+  Right rail (never scrolls; priority height-budgeted Telemetry + active modules).
+- Unslopped chrome: borders ONLY on focused element and focused composer; no outer frame.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from src.ui.events import (
     ErrorEvent,
     EventBus,
     InputSubmitted,
+    TaskGraphUpdated,
     TelemetryTick,
     ToastEvent,
     TokenStream,
@@ -44,6 +45,7 @@ from src.ui.widgets.debug_pane import DebugPane
 from src.ui.widgets.error_banner import ErrorBanner
 from src.ui.widgets.evolve_panel import EvolvePanel
 from src.ui.widgets.header_bar import HeaderBar
+from src.ui.widgets.hero_stage import HeroStage
 from src.ui.widgets.input_bar import InputBar
 from src.ui.widgets.layer_grid import LayerGrid
 from src.ui.widgets.mascot_panel import MascotPanel
@@ -59,8 +61,13 @@ from src.ui.widgets.voice_waveform import VoiceWaveform
 logger = logging.getLogger("apex.ui.app")
 
 
+def _in_out_cubic(u: float) -> float:
+    x = max(0.0, min(1.0, u))
+    return 4 * x * x * x if x < 0.5 else 1 - ((-2 * x + 2) ** 3) / 2
+
+
 class ApexHudApp(App[None]):
-    """Main Mission Control Armory HUD v2 Textual application."""
+    """Unified Mission Control Armory HUD v2.1 Textual application."""
 
     BINDINGS = [
         Binding("ctrl+p", "open_palette", "Command Palette", priority=True),
@@ -96,6 +103,7 @@ class ApexHudApp(App[None]):
         skip_boot: bool = False,
         force_full_boot: bool = False,
         workspace: Optional[str] = None,
+        start_in_work: bool = False,
     ) -> None:
         super().__init__()
         self.bus = bus or EventBus()
@@ -116,6 +124,8 @@ class ApexHudApp(App[None]):
             self.governor.manual_override = True
 
         self.sprites = SpriteLibrary()
+        self.in_hero: bool = not start_in_work
+        self._transition_start: Optional[float] = None
         self.layout_mode: str = "full"  # full | compact | narrow
         self.active_tab: str = "center"  # center | left | right
         self._maximized_panel_id: Optional[str] = None
@@ -159,13 +169,21 @@ class ApexHudApp(App[None]):
         yield ErrorBanner(self.bus, theme_name=self.theme_name)
 
         with Container(id="hud-body"):
+            yield HeroStage(
+                self.bus,
+                sprite_library=self.sprites,
+                theme_name=self.theme_name,
+                color_mode=self.color_mode,
+                reduced_motion=rm,
+            )
+
             with Horizontal(id="narrow-tabs", classes="narrow-hidden"):
                 yield Button("[1] Stream", id="tab-btn-center")
-                yield Button("[2] Mascot/Layers", id="tab-btn-left")
-                yield Button("[3] Telemetry/Ops", id="tab-btn-right")
+                yield Button("[2] Layers", id="tab-btn-left")
+                yield Button("[3] Ops", id="tab-btn-right")
 
             with Grid(id="hud-grid"):
-                with Vertical(id="left-rail", classes="hud-rail"):
+                with Vertical(id="left-rail"):
                     yield MascotPanel(
                         self.bus,
                         sprite_library=self.sprites,
@@ -180,7 +198,7 @@ class ApexHudApp(App[None]):
                         reduced_motion=rm,
                     )
 
-                with Vertical(id="center-rail", classes="hud-rail"):
+                with Vertical(id="center-rail"):
                     yield ReasoningStream(
                         self.bus,
                         theme_name=self.theme_name,
@@ -188,28 +206,31 @@ class ApexHudApp(App[None]):
                         ascii_mode=self.ascii_mode,
                     )
 
-                with Vertical(id="right-rail", classes="hud-rail"):
+                with Vertical(id="right-rail"):
+                    yield TelemetryPanel(self.bus, theme_name=self.theme_name, ascii_mode=self.ascii_mode, reduced_motion=rm)
                     yield TaskDagView(self.bus, theme_name=self.theme_name, reduced_motion=rm, ascii_mode=self.ascii_mode)
-                    yield TelemetryPanel(self.bus, theme_name=self.theme_name, ascii_mode=self.ascii_mode)
                     yield SwarmPanel(self.bus, sprite_library=self.sprites, theme_name=self.theme_name, color_mode=self.color_mode, reduced_motion=rm)
-                    yield MemoryActivity(self.bus, theme_name=self.theme_name, ascii_mode=self.ascii_mode)
                     yield CodeCompassPanel(self.bus, theme_name=self.theme_name, ascii_mode=self.ascii_mode)
                     yield McpStatus(self.bus, theme_name=self.theme_name, ascii_mode=self.ascii_mode)
-                    yield VoiceWaveform(self.bus, theme_name=self.theme_name, ascii_mode=self.ascii_mode)
+                    yield MemoryActivity(self.bus, theme_name=self.theme_name, ascii_mode=self.ascii_mode)
                     yield EvolvePanel(self.bus, theme_name=self.theme_name)
+                    yield VoiceWaveform(self.bus, theme_name=self.theme_name, ascii_mode=self.ascii_mode)
 
         yield ToastCenter(self.bus, theme_name=self.theme_name)
         yield DebugPane(self.bus, theme_name=self.theme_name, start_open=self.debug_mode)
         yield InputBar(
             self.bus,
+            sprite_library=self.sprites,
             theme_name=self.theme_name,
+            color_mode=self.color_mode,
             ascii_mode=self.ascii_mode,
             governor_tier=self.governor.tier,
             debug_enabled=self.debug_mode,
         )
 
     async def on_mount(self) -> None:
-        self._apply_breakpoint(self.size.width)
+        self._apply_mode_visibility()
+        self._apply_breakpoint(self.size.width, self.size.height)
         self._subscribe_shell_events()
         self._schedule_anim_timer()
         self._slow_timer = self.set_interval(0.5, self._tick_slow)
@@ -248,12 +269,108 @@ class ApexHudApp(App[None]):
     def _subscribe_shell_events(self) -> None:
         self._unsubs = [
             self.bus.subscribe(InputSubmitted, self._handle_input_submitted),
+            self.bus.subscribe(TokenStream, self._on_content_enter_work),
+            self.bus.subscribe(TaskGraphUpdated, self._on_content_enter_work),
             self.bus.subscribe(ToolCallRequested, self._handle_tool_approval_request),
             self.bus.subscribe(ToolCallFinished, self._handle_tool_finished_close_modal),
             self.bus.subscribe(TelemetryTick, self._on_telemetry_for_governor),
             self.bus.subscribe(ErrorEvent, self._on_error_flash),
             self.bus.subscribe(DebugLogEvent, self._on_debug_count),
         ]
+
+    def _on_content_enter_work(self, _ev: Any) -> None:
+        if self.in_hero:
+            self.enter_work_mode()
+
+    def enter_work_mode(self, *, fixed_progress: Optional[float] = None) -> None:
+        """Transition smoothly from HERO -> WORK inside the single container tree."""
+        if not self.in_hero and fixed_progress is None:
+            return
+        if fixed_progress is not None:
+            # Deterministic snapshot / filmstrip transition frame (0.0..1.0 across 0..400ms)
+            self.set_transition_frame(fixed_progress)
+            return
+        if self.reduced_motion:
+            self.in_hero = False
+            self._transition_start = None
+            self._apply_mode_visibility()
+        else:
+            self.in_hero = False
+            self._transition_start = time.monotonic()
+            self.set_transition_frame(0.0)
+
+    def set_transition_frame(self, t_norm: float) -> None:
+        """Apply hero->work morph at normalized progress `0.0..1.0` (400ms + 60ms rail stagger)."""
+        eased = _in_out_cubic(t_norm)
+        try:
+            hero = self.query_one(HeroStage)
+            grid = self.query_one("#hud-grid", Grid)
+            left = self.query_one("#left-rail", Vertical)
+            center = self.query_one("#center-rail", Vertical)
+            right = self.query_one("#right-rail", Vertical)
+            inp = self.query_one(InputBar)
+        except Exception:
+            return
+
+        if eased < 0.35:
+            hero.remove_class("hidden")
+            hero.set_transition_progress(eased / 0.35)
+            grid.remove_class("active")
+            inp.set_hero_mode(True)
+        else:
+            hero.add_class("hidden")
+            grid.add_class("active")
+            inp.set_hero_mode(False)
+            # 60ms stagger across left -> center -> right rails
+            left.styles.display = "block" if eased >= 0.35 else "none"
+            center.styles.display = "block" if eased >= 0.50 else "none"
+            if self.layout_mode == "full":
+                right.styles.display = "block" if eased >= 0.65 else "none"
+            self._apply_breakpoint(self.size.width, self.size.height)
+
+    def _apply_mode_visibility(self) -> None:
+        try:
+            hero = self.query_one(HeroStage)
+            grid = self.query_one("#hud-grid", Grid)
+            inp = self.query_one(InputBar)
+        except Exception:
+            return
+        if self.in_hero:
+            hero.remove_class("hidden")
+            grid.remove_class("active")
+            inp.set_hero_mode(True)
+        else:
+            hero.add_class("hidden")
+            grid.add_class("active")
+            inp.set_hero_mode(False)
+
+    def _budget_right_rail(self) -> None:
+        """Prevent right rail from scrolling even when every optional module activates."""
+        avail = max(12, self.size.height - 6)
+        try:
+            mods = [
+                (self.query_one(TaskDagView), 7),
+                (self.query_one(SwarmPanel), 4),
+                (self.query_one(CodeCompassPanel), 4),
+                (self.query_one(McpStatus), 4),
+                (self.query_one(MemoryActivity), 2),
+                (self.query_one(EvolvePanel), 4),
+                (self.query_one(VoiceWaveform), 3),
+            ]
+        except Exception:
+            return
+        used = 6  # TelemetryPanel baseline height
+        # Walk low-to-high priority and collapse to 1 line when cumulative exceeds budget
+        total_est = used + sum(cost for mod, cost in mods if mod.display)
+        for mod, cost in reversed(mods):
+            if not mod.display:
+                continue
+            compact = total_est > avail
+            if hasattr(mod, "compact_summary") and getattr(mod, "compact_summary") != compact:
+                setattr(mod, "compact_summary", compact)
+                mod.refresh_view(force=True)
+            if compact:
+                total_est -= max(0, cost - 1)
 
     def _on_telemetry_for_governor(self, ev: TelemetryTick) -> None:
         prev_tier = self.governor.tier
@@ -264,7 +381,10 @@ class ApexHudApp(App[None]):
     def _on_error_flash(self, _ev: ErrorEvent) -> None:
         self._error_flash_ticks = 4
         t = get_theme(self.theme_name)
-        self.screen.styles.border = ("solid", t.danger)
+        try:
+            self.query_one("#center-rail", Vertical).styles.border_left = ("thick", t.danger)
+        except Exception:
+            pass
 
     def _on_debug_count(self, _ev: DebugLogEvent) -> None:
         try:
@@ -323,22 +443,38 @@ class ApexHudApp(App[None]):
         if not self.is_running or len(self.screen_stack) > 1:
             return
         try:
-            self.query_one(MascotPanel).tick_animation(dt_ms)
-            self.query_one(ReasoningStream).tick_motion(now)
-            self.query_one(LayerGrid).tick_decay(now)
+            if self._transition_start is not None:
+                p = (now - self._transition_start) / 0.40
+                if p >= 1.0:
+                    self._transition_start = None
+                    self._apply_mode_visibility()
+                    self._apply_breakpoint(self.size.width, self.size.height)
+                else:
+                    self.set_transition_frame(p)
+
+            if self.in_hero:
+                self.query_one(HeroStage).tick_animation(now, dt_ms)
+            else:
+                self.query_one(MascotPanel).tick_animation(dt_ms)
+                self.query_one(ReasoningStream).tick_motion(now)
+                self.query_one(LayerGrid).tick_decay(now)
+                self.query_one(TelemetryPanel).tick_ease(now)
             self.query_one(InputBar).tick_motion(now)
             self.query_one(HeaderBar).tick_time_and_odometer(now)
         except Exception:
             return
 
-        # Two-pulse red screen-edge flash on ErrorEvent
         if self._error_flash_ticks > 0:
             self._error_flash_ticks -= 1
             t = get_theme(self.theme_name)
-            if self._error_flash_ticks == 0 or self._error_flash_ticks % 2 == 0:
-                self.screen.styles.border = ("solid", t.border)
-            else:
-                self.screen.styles.border = ("solid", t.danger)
+            try:
+                cr = self.query_one("#center-rail", Vertical)
+                if self._error_flash_ticks == 0 or self._error_flash_ticks % 2 == 0:
+                    cr.styles.border_left = ("none", t.bg)
+                else:
+                    cr.styles.border_left = ("thick", t.danger)
+            except Exception:
+                pass
 
     def _tick_slow(self) -> None:
         if self._paused or not self.is_running or len(self.screen_stack) > 1:
@@ -347,11 +483,13 @@ class ApexHudApp(App[None]):
         try:
             self.query_one(HeaderBar).tick_time_and_odometer(now)
             self.query_one(InputBar).refresh_footer()
-            self._update_mascot_eye_tracking()
-            if not self.reduced_motion:
-                self.query_one(MemoryActivity).tick_decay()
-                self.query_one(TaskDagView).tick_flow()
-                self.query_one(SwarmPanel).tick_avatars()
+            if not self.in_hero:
+                self._budget_right_rail()
+                self._update_mascot_eye_tracking()
+                if not self.reduced_motion:
+                    self.query_one(MemoryActivity).tick_decay()
+                    self.query_one(TaskDagView).tick_flow()
+                    self.query_one(SwarmPanel).tick_avatars()
         except Exception:
             pass
 
@@ -388,10 +526,10 @@ class ApexHudApp(App[None]):
         self._apply_pause_state(self.size.width, blurred=False)
 
     def on_resize(self, event: Resize) -> None:
-        self._apply_breakpoint(event.size.width)
+        self._apply_breakpoint(event.size.width, event.size.height)
         self._apply_pause_state(event.size.width)
 
-    def _apply_breakpoint(self, width: int) -> None:
+    def _apply_breakpoint(self, width: int, height: int = 45) -> None:
         try:
             grid = self.query_one("#hud-grid", Grid)
             tabs = self.query_one("#narrow-tabs", Horizontal)
@@ -400,11 +538,16 @@ class ApexHudApp(App[None]):
             right = self.query_one("#right-rail", Vertical)
             mascot = self.query_one(MascotPanel)
             header = self.query_one(HeaderBar)
+            hero = self.query_one(HeroStage)
+            inp = self.query_one(InputBar)
         except Exception:
             return
 
         header.set_width(width)
+        inp.set_width(width)
+        hero.set_available_rows(height)
         grid.remove_class("compact", "narrow")
+
         if width >= 140:
             self.layout_mode = "full"
             tabs.add_class("narrow-hidden")
@@ -414,24 +557,25 @@ class ApexHudApp(App[None]):
             right.styles.display = "block"
         elif width >= 100:
             self.layout_mode = "compact"
-            tabs.remove_class("narrow-hidden")
+            tabs.add_class("narrow-hidden") if self.in_hero else tabs.remove_class("narrow-hidden")
             grid.add_class("compact")
             mascot.set_mini_mode(True)
             left.styles.display = "block"
-            # Right rail becomes toggleable tab alongside center stream
             if self.active_tab == "right":
                 center.styles.display = "none"
                 right.styles.display = "block"
-                grid.styles.grid_columns = "22 1fr"
             else:
                 center.styles.display = "block"
                 right.styles.display = "none"
         else:
             self.layout_mode = "narrow"
+            tabs.add_class("narrow-hidden") if self.in_hero else tabs.remove_class("narrow-hidden")
             grid.add_class("narrow")
-            tabs.remove_class("narrow-hidden")
             mascot.set_mini_mode(True)
             self._apply_tab_visibility()
+
+        if not self.in_hero:
+            self._budget_right_rail()
 
     def _apply_tab_visibility(self) -> None:
         left = self.query_one("#left-rail", Vertical)
@@ -495,14 +639,14 @@ class ApexHudApp(App[None]):
             if callable(fn):
                 fn(self.theme_name)
         self.bus.publish_nowait(
-            ToastEvent(level="info", title="Theme Updated", message=theme.label)
+            ToastEvent(level="info", title="Theme", message=theme.label)
         )
 
     def action_cycle_governor(self) -> None:
         new_tier = self.governor.cycle_override()
         self._apply_governor_tier()
         self.bus.publish_nowait(
-            ToastEvent(level="info", title="Animation Governor", message=f"Tier -> {new_tier} ({int(self.governor.target_fps)} fps)")
+            ToastEvent(level="info", title="Governor", message=f"{new_tier} ({int(self.governor.target_fps)} fps)")
         )
 
     def action_toggle_collapse(self) -> None:
@@ -516,9 +660,10 @@ class ApexHudApp(App[None]):
         if self._maximized_panel_id is not None:
             for p in panels:
                 p.remove_class("maximized")
-                p.styles.display = "block"
+                if hasattr(p, "refresh_view"):
+                    p.refresh_view(force=True)
             self._maximized_panel_id = None
-            self._apply_breakpoint(self.size.width)
+            self._apply_breakpoint(self.size.width, self.size.height)
             return
         if focused is not None and focused.has_class("hud-panel") and focused.id:
             self._maximized_panel_id = focused.id
@@ -542,7 +687,7 @@ class ApexHudApp(App[None]):
             return
         self._last_ctrl_c_ts = now
         self.bus.publish_nowait(
-            ToastEvent(level="warn", title="Confirm Exit", message="Press Ctrl+C again within 2s to quit.")
+            ToastEvent(level="warn", title="Exit", message="Press Ctrl+C again within 2s to quit.")
         )
 
     def action_open_palette(self) -> None:
@@ -597,15 +742,17 @@ class ApexHudApp(App[None]):
             self._start_simulator(restart=True)
             return
 
+        if self.in_hero:
+            self.enter_work_mode()
+
         if self.on_user_input is not None:
             res = self.on_user_input(cmd)
             if asyncio.iscoroutine(res):
                 asyncio.create_task(res)
             return
 
-        # Simulator offline response (no fake [DEBUG] print!)
         await self.bus.publish(
-            TokenStream(delta=f"Acknowledged: {cmd}", done=True, section="answer", model="Simulator")
+            TokenStream(delta=f"Processed: {cmd}", done=True, section="answer", model="Simulator")
         )
 
     async def _handle_tool_approval_request(self, ev: ToolCallRequested) -> None:
@@ -664,7 +811,6 @@ async def run_tui(
     skip_boot: bool = False,
     force_full_boot: bool = False,
 ) -> str:
-    """Run `ApexHudApp` on the alternate screen and return the clean normal-buffer transcript."""
     app = ApexHudApp(
         bus=bus,
         no_anim=no_anim,

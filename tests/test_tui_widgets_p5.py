@@ -33,7 +33,7 @@ from src.ui.widgets.tool_approval import ToolCallApproval
 @pytest.mark.asyncio
 async def test_phase5_approval_modal_sandbox_evolve_toast_and_error_banner():
     bus = EventBus()
-    app = ApexHudApp(bus=bus, simulator=False, skip_boot=True)
+    app = ApexHudApp(bus=bus, simulator=False, skip_boot=True, start_in_work=True)
     async with app.run_test(size=(160, 52)) as pilot:
         await pilot.pause()
 

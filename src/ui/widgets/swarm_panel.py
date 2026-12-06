@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Dict, Optional
 
 from rich.console import Group
+from rich.table import Table
 from rich.text import Text
 from textual.widgets import Static
 
@@ -39,9 +40,11 @@ class SwarmPanel(Static):
         self.ascii_mode = color_mode == "ascii"
         self.reduced_motion = reduced_motion
         self.agents: Dict[str, SwarmAgentUpdate] = {}
+        self.compact_summary: bool = False
         self._frame_tick: int = 0
         self._dirty: bool = True
         self._unsubs = []
+        self.display = False
 
     def on_mount(self) -> None:
         self._unsubs = [self.bus.subscribe(SwarmAgentUpdate, self._on_swarm)]
@@ -80,20 +83,27 @@ class SwarmPanel(Static):
         self._dirty = False
         t = get_theme(self.theme_name)
 
-        hdr = Text(no_wrap=True)
-        hdr.append("SWARM", style=f"bold {t.text}")
         if not self.agents:
-            self.update(Group(hdr, Text("idle", style=t.muted)))
+            self.display = False
+            self.update("")
             return
+        self.display = True
 
         active = sum(1 for a in self.agents.values() if a.status == "running")
-        hdr.append(f"  {active}/{len(self.agents)}", style=t.primary if active else t.muted)
+        hdr = Table.grid(expand=True)
+        hdr.add_column(ratio=1, no_wrap=True)
+        hdr.add_column(justify="right", width=6, no_wrap=True)
+        hdr.add_row(Text("SWARM", style=t.muted), Text(f"{active}/{len(self.agents)}", style=t.text))
+
+        if self.compact_summary:
+            self.update(hdr)
+            return
 
         rows = [hdr]
         on_ch = g(SHADE_DARK, self.ascii_mode)
         off_ch = g(SHADE_LIGHT, self.ascii_mode)
         line = Text(no_wrap=True)
-        for name, ev in list(self.agents.items())[:3]:
+        for name, ev in list(self.agents.items())[:2]:
             short = ev.role[:4] if ev.role else name[:4]
             pct = max(0.0, min(1.0, float(ev.progress)))
             filled = int(round(pct * 3))

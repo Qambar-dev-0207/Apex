@@ -25,8 +25,10 @@ class CodeCompassPanel(Static):
         self.theme_name = theme_name
         self.ascii_mode = ascii_mode
         self.latest: Optional[CompassProgress] = None
+        self.compact_summary: bool = False
         self._dirty: bool = True
         self._unsubs = []
+        self.display = False
 
     def on_mount(self) -> None:
         self._unsubs = [self.bus.subscribe(CompassProgress, self._on_compass)]
@@ -53,28 +55,21 @@ class CodeCompassPanel(Static):
         self._dirty = False
         t = get_theme(self.theme_name)
 
-        hdr = Text("COMPASS // ", style=t.muted)
-        if self.latest is None or self.latest.status == "not_connected":
-            hdr.append("NOT INDEXED", style=t.muted)
-            self.update(Group(hdr, Text("Run /compass to index AST", style=t.muted)))
+        if self.latest is None or self.latest.status != "indexing":
+            self.display = False
+            self.update("")
             return
+        self.display = True
 
         ev = self.latest
-        st_color = t.accent if ev.status == "indexing" else t.success
-        hdr.append(ev.status.upper(), style=f"bold {st_color}")
+        hdr = Text("COMPASS ", style=t.muted, no_wrap=True)
+        hdr.append(f"{ev.files_indexed}/{ev.total_files}", style=t.text)
+        if self.compact_summary:
+            self.update(hdr)
+            return
 
         total = max(1, ev.total_files)
         pct = min(1.0, max(0.0, ev.files_indexed / total))
-        filled = int(round(pct * 14))
-        bar = ("#" * filled + "-" * (14 - filled)) if self.ascii_mode else ("█" * filled + "░" * (14 - filled))
-
-        body = Text()
-        body.append(f"{bar} {ev.files_indexed}/{ev.total_files} files\n", style=st_color)
-        body.append(f"SYMBOLS {ev.symbols_indexed:,}", style=t.text)
-        if ev.compressed_tokens > 0 and ev.raw_tokens > 0:
-            ratio_x = ev.raw_tokens / max(1, ev.compressed_tokens)
-            body.append("  |  ", style=t.muted)
-            body.append(f"{ratio_x:.1f}x ", style=f"bold {t.primary}")
-            body.append(f"({ev.raw_tokens}->{ev.compressed_tokens})", style=t.muted)
-
-        self.update(Group(hdr, body))
+        filled = int(round(pct * 10))
+        bar = ("#" * filled + "-" * (10 - filled)) if self.ascii_mode else ("█" * filled + "░" * (10 - filled))
+        self.update(Group(hdr, Text(f"{bar} {ev.symbols_indexed} sym", style=t.primary, no_wrap=True)))

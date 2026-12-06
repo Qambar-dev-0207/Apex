@@ -9,6 +9,7 @@ from collections import deque
 from typing import Deque, Optional
 
 from rich.console import Group
+from rich.table import Table
 from rich.text import Text
 from textual.widgets import Static
 
@@ -36,6 +37,7 @@ class MemoryActivity(Static):
         self._flash_ticks: int = 0
         self._dirty: bool = True
         self._unsubs = []
+        self.display = False
 
     def on_mount(self) -> None:
         self._unsubs = [self.bus.subscribe(MemoryEvent, self._on_memory)]
@@ -82,29 +84,15 @@ class MemoryActivity(Static):
         self._dirty = False
         t = get_theme(self.theme_name)
 
-        line1 = Text(no_wrap=True)
-        line1.append("MEM ", style=f"bold {t.text}")
-        if self.last_event is None:
-            line1.append("standby", style=t.muted)
-            self.update(Group(line1))
+        if self.last_event is None or self._flash_ticks <= 0:
+            self.display = False
+            self.update("")
             return
+        self.display = True
 
-        if self._flash_ticks > 0:
-            line1.append(
-                f"{g(CHECK, self.ascii_mode)} hit {self.last_event.latency_ms:.0f}ms",
-                style=f"bold {t.success}",
-            )
-            if self.last_event.bypassed_llm:
-                line1.append(" BYPASS", style=f"bold {t.success}")
-        else:
-            line1.append(
-                f"{self.last_event.backend} {self.last_event.operation} {self.last_event.latency_ms:.0f}ms",
-                style=t.text_secondary,
-            )
-
-        line2 = Text(
-            f"R:{self.redis_hits}  V:{self.chroma_hits}  B:{self.cache_bypasses}",
-            style=t.muted,
-            no_wrap=True,
-        )
-        self.update(Group(line1, line2))
+        tbl = Table.grid(expand=True)
+        tbl.add_column(ratio=1, no_wrap=True)
+        tbl.add_column(justify="right", width=12, no_wrap=True)
+        val = f"{g(CHECK, self.ascii_mode)} {self.last_event.latency_ms:.0f}ms"
+        tbl.add_row(Text("CACHE", style=t.muted), Text(val, style=t.success))
+        self.update(tbl)

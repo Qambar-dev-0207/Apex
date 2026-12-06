@@ -27,6 +27,7 @@ class McpStatus(Static):
         self.servers: Dict[str, McpServerStatus] = {}
         self._dirty: bool = True
         self._unsubs = []
+        self.display = False
 
     def on_mount(self) -> None:
         self._unsubs = [self.bus.subscribe(McpServerStatus, self._on_status)]
@@ -54,23 +55,24 @@ class McpStatus(Static):
         self._dirty = False
         t = get_theme(self.theme_name)
 
-        hdr = Text("MCP // ", style=t.muted)
-        hdr.append(f"{len(self.servers)} SERVERS", style=f"bold {t.primary if self.servers else t.muted}")
-
-        if not self.servers:
-            self.update(Group(hdr, Text("no MCP servers connected", style=t.muted)))
+        troubled = {
+            k: ev
+            for k, ev in self.servers.items()
+            if ev.status in ("degraded", "offline", "disconnected", "reconnecting", "connecting")
+        }
+        if not troubled:
+            self.display = False
+            self.update("")
             return
+        self.display = True
 
-        rows = [hdr]
+        rows = [Text(f"MCP  {len(troubled)} ALERT", style=t.muted, no_wrap=True)]
         dot = "*" if self.ascii_mode else "●"
-        for name, ev in list(self.servers.items())[:5]:
-            c = t.success if ev.status == "connected" else (t.accent if ev.status in ("degraded", "reconnecting") else t.danger)
-            lat = f"{ev.latency_ms:.0f}ms" if ev.latency_ms is not None else "n/a"
-            line = Text()
+        for name, ev in list(troubled.items())[:2]:
+            c = t.warn if ev.status in ("degraded", "reconnecting", "connecting") else t.danger
+            line = Text(no_wrap=True)
             line.append(f"{dot} ", style=c)
-            line.append(f"{name:<12} ", style=t.text)
-            line.append(f"{ev.tools_count}t ", style=t.muted)
-            line.append(lat, style=c)
+            line.append(f"{name[:10]} {ev.status[:8]}", style=t.text_secondary)
             rows.append(line)
 
         self.update(Group(*rows))

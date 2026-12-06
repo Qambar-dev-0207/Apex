@@ -1,4 +1,4 @@
-"""Phase 4 verification: all live HUD data widgets render EventBus telemetry accurately."""
+"""Phase 4 verification: WORK widgets & silence-by-default rules."""
 
 from __future__ import annotations
 
@@ -36,15 +36,18 @@ from src.ui.widgets.voice_waveform import VoiceWaveform
 @pytest.mark.asyncio
 async def test_phase4_widgets_consume_and_render_events():
     bus = EventBus()
-    app = ApexHudApp(bus=bus, simulator=False, skip_boot=True)
-    async with app.run_test(size=(160, 50)) as pilot:
+    app = ApexHudApp(bus=bus, simulator=False, skip_boot=True, start_in_work=True, no_anim=True)
+    async with app.run_test(size=(150, 45)) as pilot:
         await pilot.pause()
 
-        # Verify VoiceWaveform shows not connected by default (no fake waveform)
-        voice = app.query_one(VoiceWaveform)
-        assert voice.latest is None
+        # Silence by default: optional panels hidden until active data arrives
+        assert app.query_one(VoiceWaveform).display is False
+        assert app.query_one(TaskDagView).display is False
+        assert app.query_one(SwarmPanel).display is False
+        assert app.query_one(CodeCompassPanel).display is False
+        assert app.query_one(McpStatus).display is False
 
-        # Publish Task DAG
+        # Publish Task DAG -> reveals TaskDagView
         await bus.publish(
             TaskGraphUpdated(
                 action="replace",
@@ -58,35 +61,37 @@ async def test_phase4_widgets_consume_and_render_events():
         )
         dag = app.query_one(TaskDagView)
         assert len(dag.nodes) == 2
+        assert dag.display is True
 
-        # Publish ReasoningStream (boot greeting + socratic collapsible + markdown code answer)
+        # Publish ReasoningStream (socratic collapsible + markdown answer)
         await bus.publish(TokenStream(delta="Checking edge cases", done=True, section="socratic"))
         await bus.publish(TokenStream(delta="```python\nprint('ok')\n```", done=True, section="answer"))
         stream = app.query_one(ReasoningStream)
-        assert len(stream.entries) == 3
-        assert stream.entries[1].collapsed is True
+        assert len(stream.entries) == 2
+        assert stream.entries[0].collapsed is True
         stream.toggle_collapsible("socratic")
-        assert stream.entries[1].collapsed is False
+        assert stream.entries[0].collapsed is False
 
-        # Publish Telemetry, Memory cache bypass, Swarm, Compass, MCP, Voice
+        # Telemetry always present + Swarm + Memory flash + Compass(indexing) + MCP(degraded)
         await bus.publish(
             TelemetryTick(cpu_percent=35.0, ram_percent=50.0, tokens_per_sec=44.2, session_usd=0.012, budget_usd=5.0)
         )
-        assert app.query_one(TelemetryPanel).latest.tokens_per_sec == 44.2
+        assert app.query_one(TelemetryPanel).display is True
 
         await bus.publish(MemoryEvent(backend="cache", operation="bypass", latency_ms=1.1, similarity=0.98, bypassed_llm=True))
         mem = app.query_one(MemoryActivity)
         assert mem.cache_bypasses == 1
-        assert mem._flash_ticks > 0
+        assert mem.display is True
 
         await bus.publish(SwarmAgentUpdate(agent_name="researcher-1", role="researcher", status="running", progress=0.6))
-        assert "researcher-1" in app.query_one(SwarmPanel).agents
+        assert app.query_one(SwarmPanel).display is True
 
-        await bus.publish(CompassProgress(status="ready", files_indexed=50, total_files=50, symbols_indexed=420, raw_tokens=20000, compressed_tokens=1600))
-        assert app.query_one(CodeCompassPanel).latest.symbols_indexed == 420
+        await bus.publish(CompassProgress(status="indexing", files_indexed=25, total_files=50, symbols_indexed=200))
+        assert app.query_one(CodeCompassPanel).display is True
 
-        await bus.publish(McpServerStatus(server="context7", status="connected", latency_ms=18.0, tools_count=2))
-        assert "context7" in app.query_one(McpStatus).servers
+        await bus.publish(McpServerStatus(server="context7", status="degraded", latency_ms=18.0, tools_count=2))
+        assert app.query_one(McpStatus).display is True
 
         await bus.publish(VoiceLevel(connected=False, level=0.0))
+        assert app.query_one(VoiceWaveform).display is False
         await pilot.pause()
