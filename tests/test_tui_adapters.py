@@ -46,9 +46,14 @@ class _FakeEngine:
 
 def test_parse_cli_flags():
     default = apex_main.parse_cli_flags([])
-    assert default.tui is False
+    assert default.tui is True
     assert default.no_anim is False
     assert default.ascii is False
+    assert default.debug is False
+
+    classic = apex_main.parse_cli_flags(["--classic", "--debug"])
+    assert classic.tui is False
+    assert classic.debug is True
 
     tui = apex_main.parse_cli_flags(["--tui", "--no-anim", "--ascii"])
     assert tui.tui is True
@@ -91,7 +96,7 @@ async def test_engine_bridge_boots_and_captures_output():
 @pytest.mark.asyncio
 async def test_boot_sequence_modal_skips_on_escape():
     bus = EventBus()
-    app = ApexHudApp(bus=bus, simulator=False, skip_boot=False, no_anim=True)
+    app = ApexHudApp(bus=bus, simulator=False, skip_boot=False, no_anim=False, force_full_boot=True)
     async with app.run_test(size=(150, 44)) as pilot:
         await pilot.pause()
         assert isinstance(app.screen, BootSequence)

@@ -1,5 +1,8 @@
 """
-TelemetryPanel: live CPU / RAM / thermal / GPU meters, sparkline tok/s, and USD spend bar.
+TelemetryPanel for APEX Armory HUD v2:
+- 8-level CPU/RAM sparklines (`▁▂▃▄▅▆▇█`) with right-aligned percentages
+- Thresholds: >=80% amber, >=90% red + `!` + visible `THROTTLING` badge when Hardware Bridge throttles
+- Strict single-source glyphs from `src/ui/glyphs.py` and tight 28-col safe formatting.
 """
 
 from __future__ import annotations
@@ -13,31 +16,22 @@ from rich.text import Text
 from textual.widgets import Static
 
 from src.ui.events import BudgetGateTriggered, EventBus, TelemetryTick
+from src.ui.glyphs import SPARK_LEVELS, WARN_BANG, g
 from src.ui.theme import get_theme
-
-_SPARK_CHARS = "▁▂▃▄▅▆▇█"
-
-
-def _bar(pct: float, width: int = 12, ascii_only: bool = False) -> str:
-    clamped = max(0.0, min(100.0, pct))
-    filled = int(round((clamped / 100.0) * width))
-    fill_ch = "#" if ascii_only else "█"
-    empty_ch = "-" if ascii_only else "░"
-    return (fill_ch * filled) + (empty_ch * (width - filled))
 
 
 def _sparkline(values: Deque[float], ascii_only: bool = False) -> str:
     if not values:
-        return "-" * 8
-    mx = max(max(values), 1.0)
+        return "-" * 8 if ascii_only else g(SPARK_LEVELS[0], False) * 8
+    mx = max(max(values), 100.0)
     if ascii_only:
         chars = "._-:=+*#"
-        return "".join(chars[min(len(chars) - 1, int((v / mx) * (len(chars) - 1)))] for v in values)
-    return "".join(_SPARK_CHARS[min(7, int((v / mx) * 7))] for v in values)
+        return "".join(chars[min(7, int((v / mx) * 7))] for v in values)
+    return "".join(SPARK_LEVELS[min(7, max(0, int((v / mx) * 7)))] for v in values)
 
 
 class TelemetryPanel(Static):
-    """Live system hardware, throughput, and budget telemetry panel."""
+    """Live CPU/RAM/throttling/cost telemetry panel."""
 
     can_focus = True
 
@@ -53,7 +47,8 @@ class TelemetryPanel(Static):
         self.theme_name = theme_name
         self.ascii_mode = ascii_mode
         self.latest: Optional[TelemetryTick] = None
-        self.tps_history: Deque[float] = deque(maxlen=14)
+        self.cpu_history: Deque[float] = deque([0.0] * 8, maxlen=8)
+        self.ram_history: Deque[float] = deque([0.0] * 8, maxlen=8)
         self.budget_warning: str = ""
         self._dirty: bool = True
         self._unsubs = []
@@ -77,12 +72,13 @@ class TelemetryPanel(Static):
 
     def _on_tick(self, ev: TelemetryTick) -> None:
         self.latest = ev
-        self.tps_history.append(max(0.0, float(ev.tokens_per_sec)))
+        self.cpu_history.append(max(0.0, min(100.0, float(ev.cpu_percent))))
+        self.ram_history.append(max(0.0, min(100.0, float(ev.ram_percent))))
         self._dirty = True
         self.refresh_view()
 
     def _on_budget(self, ev: BudgetGateTriggered) -> None:
-        self.budget_warning = ev.reason or f"Gate active (${ev.daily_spend:.2f}/${ev.budget_limit:.2f})"
+        self.budget_warning = ev.reason or f"${ev.daily_spend:.2f}/${ev.budget_limit:.2f}"
         self._dirty = True
         self.refresh_view()
 
@@ -92,45 +88,45 @@ class TelemetryPanel(Static):
         self._dirty = False
         t = get_theme(self.theme_name)
 
+        hdr = Text(no_wrap=True)
+        hdr.append("TELEMETRY", style=f"bold {t.text}")
         if self.latest is None:
-            head = Text("TELEMETRY // ", style=t.muted)
-            head.append("STANDBY\n", style=f"bold {t.primary}")
-            head.append("awaiting TelemetryTick...", style=t.muted)
-            self.update(head)
+            self.update(Group(hdr, Text("standby...", style=t.muted)))
             return
 
         ev = self.latest
-        hdr = Text("TELEMETRY // ", style=t.muted)
-        hdr.append("LIVE" if not ev.simulated else "SIM", style=f"bold {t.accent if ev.simulated else t.success}")
-        if ev.throttled:
-            hdr.append(" [THROTTLED]", style=f"bold {t.danger}")
+        if ev.simulated:
+            hdr.append(" [sim]", style=t.accent)
+        if ev.throttled or ev.cpu_percent >= 90.0 or ev.ram_percent >= 90.0:
+            hdr.append(" THROTTLING", style=f"bold {t.danger}")
 
         tbl = Table.grid(expand=True)
-        tbl.add_column(width=5)
-        tbl.add_column(ratio=1)
-        tbl.add_column(justify="right", width=7)
+        tbl.add_column(width=4, no_wrap=True)
+        tbl.add_column(ratio=1, no_wrap=True)
+        tbl.add_column(justify="right", width=7, no_wrap=True)
 
-        cpu_c = t.danger if ev.cpu_percent >= 85 else (t.accent if ev.cpu_percent >= 65 else t.primary)
-        ram_c = t.danger if ev.ram_percent >= 85 else (t.accent if ev.ram_percent >= 70 else t.primary)
-        tbl.add_row(Text("CPU", style=t.muted), Text(_bar(ev.cpu_percent, 12, self.ascii_mode), style=cpu_c), Text(f"{ev.cpu_percent:4.0f}%", style=t.text))
-        tbl.add_row(Text("RAM", style=t.muted), Text(_bar(ev.ram_percent, 12, self.ascii_mode), style=ram_c), Text(f"{ev.ram_percent:4.0f}%", style=t.text))
+        cpu_c = t.danger if ev.cpu_percent >= 90 else (t.accent if ev.cpu_percent >= 80 else t.primary)
+        ram_c = t.danger if ev.ram_percent >= 90 else (t.accent if ev.ram_percent >= 80 else t.primary)
+        cpu_bang = f" {g(WARN_BANG, self.ascii_mode)}" if ev.cpu_percent >= 90 else ""
+        ram_bang = f" {g(WARN_BANG, self.ascii_mode)}" if ev.ram_percent >= 90 else ""
 
-        therm_str = f"{ev.thermal_c:.0f}C" if ev.thermal_c is not None else "n/a"
-        gpu_str = f"{ev.gpu_percent:.0f}%" if ev.gpu_percent is not None else "n/a"
+        tbl.add_row(
+            Text("CPU", style=t.muted),
+            Text(_sparkline(self.cpu_history, self.ascii_mode), style=cpu_c),
+            Text(f"{ev.cpu_percent:3.0f}%{cpu_bang}", style=f"bold {cpu_c}" if cpu_bang else t.text),
+        )
+        tbl.add_row(
+            Text("RAM", style=t.muted),
+            Text(_sparkline(self.ram_history, self.ascii_mode), style=ram_c),
+            Text(f"{ev.ram_percent:3.0f}%{ram_bang}", style=f"bold {ram_c}" if ram_bang else t.text),
+        )
 
-        extra = Text()
-        extra.append(f"TEMP {therm_str}  GPU {gpu_str}\n", style=t.muted)
-        extra.append("TOK/S ", style=t.muted)
-        extra.append(_sparkline(self.tps_history, self.ascii_mode), style=t.primary)
-        extra.append(f" {ev.tokens_per_sec:4.1f}\n", style=t.text)
+        footer = Text(no_wrap=True)
+        footer.append("USD ", style=t.muted)
+        footer.append(f"${ev.session_usd:.4f}", style=t.text_secondary)
+        footer.append(f"  {ev.tokens_per_sec:4.0f}t/s", style=t.muted)
 
-        ratio = min(100.0, (ev.session_usd / max(0.01, ev.budget_usd)) * 100.0)
-        usd_c = t.danger if ratio >= 85 else (t.accent if ratio >= 60 else t.success)
-        extra.append("USD  ", style=t.muted)
-        extra.append(_bar(ratio, 10, self.ascii_mode), style=usd_c)
-        extra.append(f" ${ev.session_usd:.3f}", style=usd_c)
-
-        items = [hdr, tbl, extra]
+        rows = [hdr, tbl, footer]
         if self.budget_warning:
-            items.append(Text(f"! {self.budget_warning[:32]}", style=f"bold {t.accent}"))
-        self.update(Group(*items))
+            rows.append(Text(f"{g(WARN_BANG, self.ascii_mode)} {self.budget_warning[:24]}", style=t.accent, no_wrap=True))
+        self.update(Group(*rows))

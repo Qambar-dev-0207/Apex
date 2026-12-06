@@ -1,5 +1,7 @@
 """
-TaskDagView: live TaskGroup DAG renderer with directional flow edges & node inspector drawer.
+TaskDagView for APEX Armory HUD v2:
+Canonical node glyphs (`◆`, `●`, `○`, `✓`, `✗`, `↻`) matching Mission Control layout,
+tight 28-col width discipline, and inspectable node drawer.
 """
 
 from __future__ import annotations
@@ -7,16 +9,30 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 from rich.console import Group
+from rich.table import Table
 from rich.text import Text
 from textual.events import Key
 from textual.widgets import Static
 
 from src.ui.events import EventBus, TaskGraphUpdated
+from src.ui.glyphs import (
+    CHECK,
+    CROSS,
+    DIAMOND_FILLED,
+    DOT_FILLED,
+    DOT_HOLLOW,
+    RETRY,
+    SHADE_DARK,
+    SHADE_LIGHT,
+    TREE_LAST,
+    TREE_TEE,
+    g,
+)
 from src.ui.theme import get_theme
 
 
 class TaskDagView(Static):
-    """Displays live execution DAG nodes, flowing edges, and an inspectable node drawer."""
+    """Displays live execution DAG nodes and inspectable details."""
 
     can_focus = True
 
@@ -37,7 +53,7 @@ class TaskDagView(Static):
         self.nodes: Dict[int, Dict[str, Any]] = {}
         self.edges: List[Tuple[int, int]] = []
         self.selected_node_id: Optional[int] = None
-        self.inspector_open: bool = True
+        self.inspector_open: bool = False
         self._flow_phase: int = 0
         self._dirty: bool = True
         self._unsubs = []
@@ -70,24 +86,20 @@ class TaskDagView(Static):
             self.selected_node_id = None
         elif action == "replace":
             self.summary = ev.summary
-            self.nodes = {}
-            for raw in ev.nodes:
-                if isinstance(raw, dict) and "id" in raw:
-                    nid = int(raw["id"])
-                    self.nodes[nid] = dict(raw)
+            self.nodes = {int(r["id"]): dict(r) for r in ev.nodes if isinstance(r, dict) and "id" in r}
             self.edges = [(int(a), int(b)) for a, b in ev.edges]
             if self.nodes and self.selected_node_id not in self.nodes:
                 self.selected_node_id = sorted(self.nodes.keys())[0]
         elif action == "node_add" and ev.node_id is not None:
             self.nodes[int(ev.node_id)] = {
                 "id": int(ev.node_id),
-                "description": ev.summary or f"Node {ev.node_id}",
+                "description": ev.summary or f"node {ev.node_id}",
                 "status": ev.status or "pending",
                 "tool": "auto",
             }
         elif action == "node_status" and ev.node_id is not None:
             nid = int(ev.node_id)
-            node = self.nodes.setdefault(nid, {"id": nid, "description": f"Step {nid}", "tool": "auto"})
+            node = self.nodes.setdefault(nid, {"id": nid, "description": f"step {nid}", "tool": "auto"})
             if ev.status:
                 node["status"] = ev.status
             if ev.output is not None:
@@ -138,56 +150,51 @@ class TaskDagView(Static):
         self._dirty = False
         t = get_theme(self.theme_name)
 
-        hdr = Text("TASK DAG // ", style=t.muted)
-        hdr.append(f"{len(self.nodes)} NODES", style=f"bold {t.primary if self.nodes else t.muted}")
-        if self.summary:
-            hdr.append(f"\n{self.summary[:34]}", style=t.muted)
+        hdr = Text(no_wrap=True)
+        hdr.append("TASK DAG", style=f"bold {t.text}")
+        if self.nodes:
+            hdr.append(f"  {len(self.nodes)}", style=t.muted)
 
         if not self.nodes:
-            self.update(Group(hdr, Text("no active task graph", style=t.muted)))
+            self.update(Group(hdr, Text("no active graph", style=t.muted)))
             return
 
-        status_icons = {
-            "pending": ("o" if self.ascii_mode else "○", t.muted),
-            "running": ("*" if self.ascii_mode else "◉", t.primary),
-            "retrying": ("~" if self.ascii_mode else "↻", t.accent),
-            "done": ("+" if self.ascii_mode else "✓", t.success),
-            "failed": ("x" if self.ascii_mode else "✗", t.danger),
-            "rolled-back": ("<" if self.ascii_mode else "↺", t.accent),
-        }
-        flow_arrows = (">  ", "-> ", "-->") if self.ascii_mode else ("▶  ", "─▶ ", "──▶")
-        branch = "|-- " if self.ascii_mode else "├─ "
+        tbl = Table.grid(expand=True)
+        tbl.add_column(ratio=1, no_wrap=True)
+        tbl.add_column(justify="right", width=5, no_wrap=True)
 
-        rows = [hdr]
-        ordered = [self.nodes[k] for k in sorted(self.nodes.keys())]
-        for node in ordered[:8]:
+        ordered = [self.nodes[k] for k in sorted(self.nodes.keys())][:6]
+        for idx, node in enumerate(ordered):
             nid = node.get("id")
             st = str(node.get("status", "pending")).lower()
-            glyph, col = status_icons.get(st, ("?", t.text))
-            selected = nid == self.selected_node_id
+            is_last = idx == len(ordered) - 1
             deps = node.get("deps") or []
-            arrow = flow_arrows[self._flow_phase] if (st == "running" and not self.reduced_motion) else ("-> " if self.ascii_mode else "── ")
+            prefix = (g(TREE_LAST if is_last else TREE_TEE, self.ascii_mode) + g(DOT_FILLED if st == "running" else DOT_HOLLOW, self.ascii_mode)) if deps else g(DIAMOND_FILLED, self.ascii_mode)
+            col = t.primary if st == "running" else (t.success if st == "done" else (t.danger if st == "failed" else (t.accent if st == "retrying" else t.muted)))
 
-            line = Text()
-            line.append(branch if deps else "", style=t.muted)
-            line.append(f"{glyph} ", style=f"bold {col}")
-            prefix = f"[{nid}] "
-            line.append(prefix, style=f"bold reverse {t.primary}" if selected else f"bold {t.text}")
-            desc = str(node.get("description", ""))[:22]
-            line.append(desc, style=col if st in ("running", "failed") else t.text)
-            if st == "running":
-                line.append(f" {arrow}", style=f"bold {t.primary}")
-            rows.append(line)
+            desc = str(node.get("description", ""))[:16]
+            left = Text(no_wrap=True)
+            left.append(f"{prefix} ", style=col)
+            left.append(desc, style=f"bold {t.text}" if nid == self.selected_node_id else t.text_secondary)
 
+            if st == "done":
+                right = Text(g(CHECK, self.ascii_mode), style=t.success)
+            elif st == "failed":
+                right = Text(g(CROSS, self.ascii_mode), style=t.danger)
+            elif st == "retrying":
+                right = Text(g(RETRY, self.ascii_mode), style=t.accent)
+            elif st == "running":
+                bar = g(SHADE_DARK, self.ascii_mode) * 2 + g(SHADE_LIGHT, self.ascii_mode)
+                right = Text(bar, style=t.primary)
+            else:
+                right = Text(g(DOT_HOLLOW, self.ascii_mode), style=t.muted)
+
+            tbl.add_row(left, right)
+
+        rows = [hdr, tbl]
         if self.inspector_open and self.selected_node_id in self.nodes:
             sel = self.nodes[self.selected_node_id]
-            insp = Text()
-            insp.append(f"\nNODE {sel['id']} // ", style=t.muted)
-            insp.append(str(sel.get("tool", "auto")).upper(), style=f"bold {t.accent}")
-            if sel.get("output"):
-                insp.append(f"\nout: {str(sel['output'])[:36]}", style=t.success)
-            if sel.get("error"):
-                insp.append(f"\nerr: {str(sel['error'])[:36]}", style=t.danger)
-            rows.append(insp)
+            out = str(sel.get("output") or sel.get("error") or sel.get("tool", ""))[:24]
+            rows.append(Text(f"[{sel['id']}] {out}", style=t.muted, no_wrap=True))
 
         self.update(Group(*rows))

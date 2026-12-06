@@ -35,6 +35,7 @@ class ApexEvent:
     event_id: str = field(default_factory=_new_id)
     timestamp: float = field(default_factory=time.time)
     source: str = "core"
+    layer_id: Optional[str] = None
 
     @property
     def event_type(self) -> str:
@@ -251,6 +252,33 @@ class BootStepEvent(ApexEvent):
 
 
 @dataclass
+class RouterSwitchEvent(ApexEvent):
+    """Published when provider router switches active brain or measures provider health/latency."""
+
+    provider: str = ""
+    model: str = ""
+    active: bool = True
+    health: str = "online"  # online | degraded | offline
+    latency_ms: Optional[float] = None
+
+
+@dataclass
+class DebugLogEvent(ApexEvent):
+    """Structured diagnostic event routed exclusively to the F12 DebugPane when `--debug` is set."""
+
+    level: str = "DEBUG"
+    message: str = ""
+
+
+@dataclass
+class LayerHealthEvent(ApexEvent):
+    """Explicit real-time health/activity pulse for one of the 24 LayerGrid cells."""
+
+    status: str = "online"  # online | degraded | offline | checking
+    detail: str = ""
+
+
+@dataclass
 class ToastEvent(ApexEvent):
     """Published to display non-blocking notifications in ToastCenter."""
 
@@ -310,6 +338,9 @@ EVENT_REGISTRY: Dict[str, Type[ApexEvent]] = {
         ToastEvent,
         SandboxOutputEvent,
         InputSubmitted,
+        RouterSwitchEvent,
+        DebugLogEvent,
+        LayerHealthEvent,
     )
 }
 

@@ -20,12 +20,14 @@ from src.ui.events import (
     AgentStateChanged,
     BootStepEvent,
     CompassProgress,
+    DebugLogEvent,
     ErrorEvent,
     EventBus,
     EvolveProposal,
     McpServerStatus,
     MemoryEvent,
     RecoveredEvent,
+    RouterSwitchEvent,
     TaskGraphUpdated,
     ToastEvent,
     TokenStream,
@@ -43,9 +45,10 @@ def _capture_console() -> tuple[Console, io.StringIO]:
 class EngineEventBridge:
     """Bridges an `APEXEngine` instance into `EventBus` events cleanly."""
 
-    def __init__(self, engine: Any, bus: EventBus) -> None:
+    def __init__(self, engine: Any, bus: EventBus, *, debug_mode: bool = False) -> None:
         self.engine = engine
         self.bus = bus
+        self.debug_mode = debug_mode
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._hooked: bool = False
         self._turn_lock = asyncio.Lock()
@@ -149,14 +152,60 @@ class EngineEventBridge:
             self._emit(VoiceLevel(connected=False, level=0.0, simulated=False, source="voice"))
 
     async def boot_engine(self) -> None:
-        """Boot APEXEngine cleanly while streaming real `BootStepEvent` milestones."""
-        await self.bus.publish(BootStepEvent(layer="Boot kernel", status="checking"))
+        """Boot APEXEngine cleanly while streaming REAL `BootStepEvent` health probes."""
+        await self.bus.publish(BootStepEvent(layer="Boot kernel", status="checking", layer_id="L19"))
         try:
+            stage_layer = {
+                "Mounting MCP bridge": "L4",
+                "Booting Reflex scout": "L1",
+                "Loading memory layer": "L2",
+                "Indexing workspace": "L24",
+                "Linking codebase": "L13",
+                "Wiring brains": "L3",
+                "Spawning parallel": "L4",
+                "Building code compass": "L13",
+                "Calibrating think": "L17",
+            }
+
             async def _on_stage(label: str) -> None:
-                await self.bus.publish(BootStepEvent(layer=label[:22], status="online", detail=label))
+                lid = next((v for k, v in stage_layer.items() if k in label), "L1")
+                await self.bus.publish(BootStepEvent(layer=label[:24], status="online", detail=label, layer_id=lid))
 
             await self.engine.load_system(progress=_on_stage)
-            await self.bus.publish(BootStepEvent(layer="Boot kernel", status="online"))
+
+            # Real subsystem health verification (never fake 100%)
+            mem = getattr(self.engine, "memory_manager", None)
+            if mem is not None:
+                redis_ok = bool(getattr(getattr(mem, "redis", None), "is_active", False))
+                await self.bus.publish(
+                    BootStepEvent(
+                        layer="Redis",
+                        status="online" if redis_ok else "degraded",
+                        layer_id="L2",
+                        detail="connected" if redis_ok else "disk fallback active",
+                    )
+                )
+                chroma_ok = getattr(getattr(mem, "chroma", None), "collection", None) is not None
+                await self.bus.publish(
+                    BootStepEvent(
+                        layer="Chroma",
+                        status="online" if chroma_ok else "degraded",
+                        layer_id="L12",
+                        detail="vectors online" if chroma_ok else "vectors degraded",
+                    )
+                )
+
+            has_gem = getattr(self.engine, "gemini_client", None) is not None
+            await self.bus.publish(
+                RouterSwitchEvent(
+                    provider="gemini",
+                    model="Gemini 3.1 Pro",
+                    active=has_gem,
+                    health="online" if has_gem else "degraded",
+                    layer_id="L3",
+                )
+            )
+            await self.bus.publish(BootStepEvent(layer="Boot kernel", status="online", layer_id="L19"))
 
             cwd = os.getcwd()
             folder_name = os.path.basename(cwd)
@@ -185,7 +234,11 @@ class EngineEventBridge:
     async def handle_prompt(self, user_input: str) -> None:
         """Execute a user turn cleanly inside `APEXEngine`, streaming captured output to HUD."""
         async with self._turn_lock:
-            await self.bus.publish(AgentStateChanged(state="thinking", previous_state="focus", message=user_input[:36]))
+            if self.debug_mode:
+                await self.bus.publish(
+                    DebugLogEvent(level="DEBUG", message=f"Raw input: {user_input!r}", source="input")
+                )
+            await self.bus.publish(AgentStateChanged(state="thinking", previous_state="focus", message=user_input[:24], layer_id="L1"))
             cap_console, buf = _capture_console()
             self.engine.console = cap_console
             t0 = time.perf_counter()
@@ -231,6 +284,7 @@ async def run_live_tui(
     engine_factory: Any = None,
     no_anim: bool = False,
     ascii_mode: bool = False,
+    debug_mode: bool = False,
 ) -> None:
     """Boot `APEXEngine` inside `EngineEventBridge` and launch `ApexHudApp`."""
     bus = EventBus()
@@ -241,11 +295,12 @@ async def run_live_tui(
     else:
         engine = engine_factory()
 
-    bridge = EngineEventBridge(engine, bus)
+    bridge = EngineEventBridge(engine, bus, debug_mode=debug_mode)
     app = ApexHudApp(
         bus=bus,
         no_anim=no_anim,
         ascii_mode=ascii_mode,
+        debug_mode=debug_mode,
         simulator=False,
         on_user_input=bridge.handle_prompt,
         skip_boot=False,
@@ -258,3 +313,6 @@ async def run_live_tui(
         if not boot_task.done():
             boot_task.cancel()
         await bridge.shutdown()
+
+    if app.exit_transcript:
+        print(app.exit_transcript)

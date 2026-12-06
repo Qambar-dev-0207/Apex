@@ -28,22 +28,25 @@ async def test_shell_breakpoints_and_auto_pause():
         await bus.publish(AgentStateChanged(state="coding", previous_state="focus", message="editing"))
         await pilot.pause()
 
-        # Resize to compact (100-139)
+        # Resize to compact (100-139) -> right rail becomes tabs
         await pilot.resize_terminal(118, 40)
         await pilot.pause()
         assert app.layout_mode == "compact"
         assert app._paused is False
+        await pilot.press("alt+3")
+        await pilot.pause()
+        assert app.active_tab == "right"
 
-        # Resize to narrow (<100)
+        # Resize to narrow (<100) -> single pane tabs
         await pilot.resize_terminal(84, 34)
         await pilot.pause()
         assert app.layout_mode == "narrow"
         await pilot.click("#tab-btn-left")
         await pilot.pause()
-        assert app.narrow_tab == "left"
+        assert app.active_tab == "left"
         await pilot.press("alt+3")
         await pilot.pause()
-        assert app.narrow_tab == "right"
+        assert app.active_tab == "right"
 
         # Resize <60 pauses animations automatically
         await pilot.resize_terminal(52, 24)
@@ -64,10 +67,17 @@ async def test_shell_keybindings_theme_motion_palette_help_and_ctrl_c():
         await pilot.pause()
         assert app.theme_name == "high-contrast"
 
-        # F3 toggles reduced motion
-        assert app.reduced_motion is False
+        # F3 cycles governor tier: HIGH -> ULTRA -> LOW -> OFF
+        assert app.governor.tier == "HIGH"
         await pilot.press("f3")
         await pilot.pause()
+        assert app.governor.tier == "ULTRA"
+        await pilot.press("f3")
+        await pilot.pause()
+        assert app.governor.tier == "LOW"
+        await pilot.press("f3")
+        await pilot.pause()
+        assert app.governor.tier == "OFF"
         assert app.reduced_motion is True
 
         # F1 opens HelpModal and Escape closes it

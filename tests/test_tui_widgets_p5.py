@@ -24,6 +24,7 @@ from src.ui.events import (
 )
 from src.ui.widgets.error_banner import ErrorBanner
 from src.ui.widgets.evolve_panel import EvolvePanel
+from src.ui.widgets.reasoning_stream import ReasoningStream
 from src.ui.widgets.sandbox_log import SandboxLog
 from src.ui.widgets.toast_center import ToastCenter
 from src.ui.widgets.tool_approval import ToolCallApproval
@@ -50,11 +51,14 @@ async def test_phase5_approval_modal_sandbox_evolve_toast_and_error_banner():
         await pilot.pause()
         assert len(app.query_one(ToastCenter).toasts) == 1
 
-        # 3. SandboxLog accumulates stdout & completion
+        # 3. Inline tool row inside ReasoningStream + standalone SandboxLog compatibility
         await bus.publish(SandboxOutputEvent(run_id="r1", stream="stdout", text="running pytest\n", elapsed_sec=0.5, timeout_sec=10.0))
         await bus.publish(ToolCallFinished(request_id="req1", tool="shell", action="execute", success=True, output="passed", duration_ms=500.0))
         await pilot.pause()
-        assert len(app.query_one(SandboxLog).lines) >= 2
+        assert len(app.query_one(ReasoningStream).tool_rows) >= 1
+        sbx = SandboxLog(bus)
+        sbx._on_output(SandboxOutputEvent(run_id="r2", stream="stdout", text="ok\n", elapsed_sec=0.2, timeout_sec=5.0))
+        assert len(sbx.lines) >= 1
 
         # 4. EvolvePanel queues and resolves decision
         await bus.publish(

@@ -1,6 +1,9 @@
 """
-MascotPanel widget: animated half-block APEX robot, status line, mood badge,
-idle sleep (>60s), and auto-pausing render cadence <=30fps.
+MascotDock (`MascotPanel`) for APEX Armory HUD v2:
+- FULL (16x8) presence in >=140 cols, MINI (8x4) compact presence in 100-139 cols
+- Time-based monotonic breathing (3s), 3-7s blink (2x2 amber eyes -> 1px line),
+  antenna blink, 1px eye shift toward active panel, 4-LED voice equalizer when streaming
+- Sleep transition after 60s idle
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from src.ui.events import (
     EvolveProposal,
     RecoveredEvent,
     TaskGraphUpdated,
+    TokenStream,
     ToolCallRequested,
 )
 from src.ui.pixel.engine import MascotAnimator, SpriteLibrary
@@ -27,7 +31,7 @@ from src.ui.theme import get_theme
 
 
 class MascotPanel(Static):
-    """Focusable Armory HUD panel hosting the animated 16x8 half-block mascot."""
+    """Focusable Armory HUD mascot dock supporting FULL and MINI presences."""
 
     can_focus = True
 
@@ -47,13 +51,13 @@ class MascotPanel(Static):
         self.color_mode = color_mode
         self.reduced_motion = reduced_motion
         self.sleep_after_sec = sleep_after_sec
+        self.mini_mode: bool = False
         self.animator = MascotAnimator(
             library=sprite_library or SpriteLibrary(),
             reduced_motion=reduced_motion,
         )
-        self.status_message: str = "systems nominal"
+        self.status_message: str = "standing by"
         self.mood: str = "calm"
-        self.cognitive_load: str = "low"
         self._last_activity_ts: float = time.monotonic()
         self._paused: bool = False
         self._dirty: bool = True
@@ -62,6 +66,7 @@ class MascotPanel(Static):
     def on_mount(self) -> None:
         self._unsubs = [
             self.bus.subscribe(AgentStateChanged, self._on_agent_state),
+            self.bus.subscribe(TokenStream, self._on_token),
             self.bus.subscribe(ErrorEvent, self._on_error),
             self.bus.subscribe(RecoveredEvent, self._on_recovered),
             self.bus.subscribe(EvolveProposal, self._on_evolve),
@@ -78,25 +83,46 @@ class MascotPanel(Static):
     def touch_activity(self) -> None:
         self._last_activity_ts = time.monotonic()
 
+    def set_mini_mode(self, mini: bool) -> None:
+        if mini != self.mini_mode:
+            self.mini_mode = mini
+            self._dirty = True
+            self.render_mascot(force=True)
+
+    def set_focus_direction(self, look_dir: str) -> None:
+        if self.animator.set_focus_direction(look_dir):
+            self._dirty = True
+            self.render_mascot()
+
     def _on_agent_state(self, ev: AgentStateChanged) -> None:
         self.touch_activity()
-        state_changed = self.animator.set_state(ev.state)
-        msg_changed = (ev.message != self.status_message) or (ev.mood != self.mood) or (ev.cognitive_load != self.cognitive_load)
+        hard_cut = ev.state.lower() == "alert"
+        state_changed = self.animator.set_state(ev.state, hard_cut=hard_cut)
+        msg_changed = (ev.message != self.status_message) or (ev.mood != self.mood)
         if ev.message:
             self.status_message = ev.message
         if ev.mood:
             self.mood = ev.mood
-        if ev.cognitive_load:
-            self.cognitive_load = ev.cognitive_load
+        if ev.state.lower() not in ("coding", "writing", "thinking"):
+            self.animator.streaming_voice = False
         if state_changed or msg_changed:
+            self._dirty = True
+            self.render_mascot()
+
+    def _on_token(self, ev: TokenStream) -> None:
+        self.touch_activity()
+        want_eq = not ev.done
+        if want_eq != self.animator.streaming_voice:
+            self.animator.streaming_voice = want_eq
             self._dirty = True
             self.render_mascot()
 
     def _on_error(self, ev: ErrorEvent) -> None:
         self.touch_activity()
-        self.animator.set_state("alert")
+        self.animator.streaming_voice = False
+        self.animator.set_state("alert", hard_cut=True)
         self.mood = "alert"
-        self.status_message = f"{ev.source_component}: {ev.message[:36]}"
+        self.status_message = f"{ev.source_component}: {ev.message[:18]}"
         self._dirty = True
         self.render_mascot()
 
@@ -104,7 +130,7 @@ class MascotPanel(Static):
         self.touch_activity()
         self.animator.set_state("healing")
         self.mood = "recovering"
-        self.status_message = f"recovered {ev.source_component} ({ev.recovery_ms:.0f}ms)"
+        self.status_message = f"retry {ev.attempt}/{ev.max_attempts} ok"
         self._dirty = True
         self.render_mascot()
 
@@ -113,14 +139,14 @@ class MascotPanel(Static):
         if ev.action == "queued":
             self.animator.set_state("evolving")
             self.mood = "mutating"
-            self.status_message = ev.title[:40] or "evaluating proposal"
+            self.status_message = ev.title[:18] or "evolve diff"
             self._dirty = True
             self.render_mascot()
 
     def _on_tool_req(self, ev: ToolCallRequested) -> None:
         self.touch_activity()
         self.animator.set_state("alert" if ev.risk_level == "high" else "focused")
-        self.status_message = f"approve {ev.tool}:{ev.action}?"
+        self.status_message = f"confirm {ev.tool}"
         self._dirty = True
         self.render_mascot()
 
@@ -142,10 +168,6 @@ class MascotPanel(Static):
         self.render_mascot(force=True)
 
     def tick_animation(self, dt_ms: float) -> bool:
-        """
-        Called by app render coordinator (<=30fps). Only repaints if dirty.
-        Also transitions cleanly to `sleeping` when idle > sleep_after_sec.
-        """
         if self._paused:
             return False
 
@@ -154,8 +176,9 @@ class MascotPanel(Static):
             and (time.monotonic() - self._last_activity_ts) > self.sleep_after_sec
         ):
             self.animator.set_state("sleeping")
+            self.animator.streaming_voice = False
             self.mood = "dormant"
-            self.status_message = "idle >60s (sleeping)"
+            self.status_message = "idle >60s"
             self._dirty = True
 
         if self.animator.advance(dt_ms):
@@ -175,20 +198,16 @@ class MascotPanel(Static):
         sprite = self.animator.render(
             color_mode=self.color_mode,
             theme_name=self.theme_name,
+            mini=self.mini_mode,
         )
-        title = Text()
-        title.append("UNIT // ", style=t.muted)
-        title.append(self.animator.state.upper(), style=f"bold {t.primary}")
-        title.append(f" [{self.mood}]", style=t.accent if self.mood == "alert" else t.muted)
+        hdr = Text(no_wrap=True)
+        hdr.append("MASCOT ", style=t.muted)
+        st_col = t.danger if self.animator.state == "alert" else (t.success if self.animator.state == "healing" else t.primary)
+        hdr.append(self.animator.state.upper(), style=f"bold {st_col}")
 
-        speech = Text(f'"{self.status_message[:38]}"', style=t.text, justify="center")
-        meta = Text(f"load:{self.cognitive_load}", style=t.muted, justify="center")
+        st_line = Text(no_wrap=True)
+        st_line.append("state: ", style=t.muted)
+        st_line.append(self.animator.state, style=t.text_secondary)
+        sub_line = Text(self.status_message[:18], style=t.muted, no_wrap=True)
 
-        self.update(
-            Group(
-                title,
-                Align.center(sprite),
-                speech,
-                meta,
-            )
-        )
+        self.update(Group(hdr, Align.center(sprite), st_line, sub_line))

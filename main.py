@@ -3066,11 +3066,14 @@ def parse_cli_flags(argv: Optional[list[str]] = None):
     import argparse
 
     parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--tui", action="store_true", help="Launch Armory HUD TUI")
-    parser.add_argument("--no-anim", action="store_true", help="Reduced motion mode")
+    parser.add_argument("--classic", action="store_true", help="Run legacy Rich scrollback CLI")
+    parser.add_argument("--tui", action="store_true", help="Launch Armory HUD TUI (default)")
+    parser.add_argument("--no-anim", action="store_true", help="Disable HUD animations (OFF tier)")
     parser.add_argument("--ascii", action="store_true", help="Pure ASCII fallback rendering")
+    parser.add_argument("--debug", action="store_true", help="Route debug diagnostics to F12 Debug pane")
     parser.add_argument("--sim", action="store_true", help="Run TUI against offline simulator")
     args, _ = parser.parse_known_args(argv)
+    args.tui = not args.classic
     return args
 
 
@@ -3080,11 +3083,22 @@ async def main(argv: Optional[list[str]] = None):
         if flags.sim:
             from src.ui.app import run_tui
 
-            await run_tui(simulator=True, no_anim=flags.no_anim, ascii_mode=flags.ascii)
+            transcript = await run_tui(
+                simulator=True,
+                no_anim=flags.no_anim,
+                ascii_mode=flags.ascii,
+                debug_mode=flags.debug,
+            )
+            if transcript:
+                print(transcript)
         else:
             from src.ui.adapters.engine_adapter import run_live_tui
 
-            await run_live_tui(no_anim=flags.no_anim, ascii_mode=flags.ascii)
+            await run_live_tui(
+                no_anim=flags.no_anim,
+                ascii_mode=flags.ascii,
+                debug_mode=flags.debug,
+            )
         return
 
     engine = APEXEngine()
@@ -3105,9 +3119,8 @@ async def main(argv: Optional[list[str]] = None):
 
     console.print(Panel(
         "[bold green]System Wake-up Initiated.[/bold green]\n"
-        "Initializing [cyan]Gemini 3.1 Pro & 3.8 Flash[/cyan], [gold1]Xiaomi MiMo v2.5-pro[/gold1], "
-        "[magenta]Groq Llama[/magenta], [white]MiniMax 2.5[/white].\n"
-        "[italic cyan]Good morning, Architect. All systems at 100%. Type /help for commands.[/italic cyan]",
+        f"{TimeContext.greeting()} ({TimeContext.now_human()}).\n"
+        "[italic cyan]Classic console mode active. Type /help for commands.[/italic cyan]",
         border_style="bright_black", title="GREETING"
     ))
 
@@ -3306,7 +3319,7 @@ async def main(argv: Optional[list[str]] = None):
             if user_input == "":
                 break
             
-            if not getattr(engine, "voice_task", None) or voice_task not in done:
+            if flags.debug and (not getattr(engine, "voice_task", None) or voice_task not in done):
                 console.print(f"[DEBUG] Raw input: {repr(user_input)}")
 
             if not user_input.strip():

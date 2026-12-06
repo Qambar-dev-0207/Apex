@@ -1,5 +1,6 @@
 """
-SwarmPanel: specialist worker statuses (web/file/code) with animated 8x4 pixel avatars.
+SwarmPanel for APEX Armory HUD v2: compact right-rail swarm bars (`web ▓▓▓░ code ▓░░`)
+plus optional 8x4 specialist avatar strip.
 """
 
 from __future__ import annotations
@@ -7,17 +8,17 @@ from __future__ import annotations
 from typing import Dict, Optional
 
 from rich.console import Group
-from rich.table import Table
 from rich.text import Text
 from textual.widgets import Static
 
 from src.ui.events import EventBus, SwarmAgentUpdate
-from src.ui.pixel.engine import SpriteLibrary, render_grid
+from src.ui.glyphs import SHADE_DARK, SHADE_LIGHT, g
+from src.ui.pixel.engine import SpriteLibrary
 from src.ui.theme import get_theme
 
 
 class SwarmPanel(Static):
-    """Displays parallel Swarm Coordinator agent statuses and animated role avatars."""
+    """Displays specialist Swarm worker progress cleanly inside 28 cols."""
 
     can_focus = True
 
@@ -35,6 +36,7 @@ class SwarmPanel(Static):
         self.sprites = sprite_library or SpriteLibrary()
         self.theme_name = theme_name
         self.color_mode = color_mode
+        self.ascii_mode = color_mode == "ascii"
         self.reduced_motion = reduced_motion
         self.agents: Dict[str, SwarmAgentUpdate] = {}
         self._frame_tick: int = 0
@@ -78,38 +80,26 @@ class SwarmPanel(Static):
         self._dirty = False
         t = get_theme(self.theme_name)
 
-        hdr = Text("SWARM // ", style=t.muted)
-        active = sum(1 for a in self.agents.values() if a.status == "running")
-        hdr.append(f"{active} ACTIVE / {len(self.agents)} TOTAL", style=f"bold {t.primary if active else t.muted}")
-
+        hdr = Text(no_wrap=True)
+        hdr.append("SWARM", style=f"bold {t.text}")
         if not self.agents:
-            self.update(Group(hdr, Text("no swarm workers dispatched", style=t.muted)))
+            self.update(Group(hdr, Text("idle", style=t.muted)))
             return
 
-        tbl = Table.grid(expand=True, padding=(0, 1))
-        tbl.add_column(width=8)
-        tbl.add_column(ratio=1)
+        active = sum(1 for a in self.agents.values() if a.status == "running")
+        hdr.append(f"  {active}/{len(self.agents)}", style=t.primary if active else t.muted)
 
-        for name, ev in list(self.agents.items())[:4]:
-            av = self.sprites.get_swarm_avatar(ev.role)
-            idx = 0 if (self.reduced_motion or ev.status != "running") else (self._frame_tick % len(av.frames))
-            avatar_art = render_grid(
-                av.frames[idx].grid,
-                color_mode=self.color_mode,
-                theme_name=self.theme_name,
-                ascii_fallback=av.ascii_fallback,
-            )
-            st_color = t.success if ev.status == "done" else (t.danger if ev.status == "error" else (t.primary if ev.status == "running" else t.muted))
-            pct = int(max(0.0, min(1.0, ev.progress)) * 100)
-            bar_w = 8
-            filled = int(round((pct / 100.0) * bar_w))
-            bar = ("#" * filled + "-" * (bar_w - filled)) if self.color_mode == "ascii" else ("█" * filled + "░" * (bar_w - filled))
-
-            info = Text()
-            info.append(f"{name}", style=f"bold {t.text}")
-            info.append(f" [{ev.status}]\n", style=st_color)
-            info.append(f"{bar} {pct:3d}% ({ev.artifacts_count}a)\n", style=st_color)
-            info.append(f"{ev.target[:22]}", style=t.muted)
-            tbl.add_row(avatar_art, info)
-
-        self.update(Group(hdr, tbl))
+        rows = [hdr]
+        on_ch = g(SHADE_DARK, self.ascii_mode)
+        off_ch = g(SHADE_LIGHT, self.ascii_mode)
+        line = Text(no_wrap=True)
+        for name, ev in list(self.agents.items())[:3]:
+            short = ev.role[:4] if ev.role else name[:4]
+            pct = max(0.0, min(1.0, float(ev.progress)))
+            filled = int(round(pct * 3))
+            bar = (on_ch * filled) + (off_ch * (3 - filled))
+            col = t.success if ev.status == "done" else (t.danger if ev.status == "error" else t.primary)
+            line.append(f"{short} ", style=t.text_secondary)
+            line.append(f"{bar} ", style=col)
+        rows.append(line)
+        self.update(Group(*rows))

@@ -69,7 +69,10 @@ class ToolCallApproval(ModalScreen[ApprovalResult]):
     def on_mount(self) -> None:
         self._update_countdown_label()
         self._timer = self.set_interval(1.0, self._tick)
-        self.query_one("#btn-allow", Button).focus()
+        try:
+            self.query_one("#btn-allow", Button).focus()
+        except Exception:
+            pass
 
     def on_unmount(self) -> None:
         if self._timer is not None:
@@ -94,12 +97,15 @@ class ToolCallApproval(ModalScreen[ApprovalResult]):
             pass
 
     def _update_countdown_label(self) -> None:
-        if self._dismissed:
+        if self._dismissed or not self.is_mounted:
             return
         t = get_theme(self.theme_name)
-        self.query_one("#approval-countdown", Static).update(
-            Text(f"Auto-deny in {self.remaining_sec}s  (keys: y / n / e / a)", style=t.muted)
-        )
+        try:
+            self.query_one("#approval-countdown", Static).update(
+                Text(f"Auto-deny in {self.remaining_sec}s  (keys: y / n / e / a)", style=t.muted)
+            )
+        except Exception:
+            pass
 
     def _tick(self) -> None:
         if self._dismissed:
@@ -108,6 +114,10 @@ class ToolCallApproval(ModalScreen[ApprovalResult]):
         if self.remaining_sec <= 0:
             self._safe_dismiss("deny")
             return
+        try:
+            self.query_one("#approval-card", Vertical).toggle_class("pulse-alt")
+        except Exception:
+            pass
         self._update_countdown_label()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:

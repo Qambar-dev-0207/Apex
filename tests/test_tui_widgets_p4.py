@@ -59,14 +59,14 @@ async def test_phase4_widgets_consume_and_render_events():
         dag = app.query_one(TaskDagView)
         assert len(dag.nodes) == 2
 
-        # Publish ReasoningStream (socratic collapsible + markdown code answer)
+        # Publish ReasoningStream (boot greeting + socratic collapsible + markdown code answer)
         await bus.publish(TokenStream(delta="Checking edge cases", done=True, section="socratic"))
         await bus.publish(TokenStream(delta="```python\nprint('ok')\n```", done=True, section="answer"))
         stream = app.query_one(ReasoningStream)
-        assert len(stream.entries) == 2
-        assert stream.entries[0].collapsed is True
+        assert len(stream.entries) == 3
+        assert stream.entries[1].collapsed is True
         stream.toggle_collapsible("socratic")
-        assert stream.entries[0].collapsed is False
+        assert stream.entries[1].collapsed is False
 
         # Publish Telemetry, Memory cache bypass, Swarm, Compass, MCP, Voice
         await bus.publish(

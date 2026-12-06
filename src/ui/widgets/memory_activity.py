@@ -1,5 +1,6 @@
 """
-MemoryActivity widget: Redis working-memory, Chroma vector lookups, and cache-hit flashes.
+MemoryActivity for APEX Armory HUD v2: compact right-rail Redis/Chroma hit latency
+and green flash on semantic cache hit (`MEM hit 41ms`).
 """
 
 from __future__ import annotations
@@ -12,24 +13,26 @@ from rich.text import Text
 from textual.widgets import Static
 
 from src.ui.events import EventBus, MemoryEvent
+from src.ui.glyphs import CHECK, g
 from src.ui.theme import get_theme
 
 
 class MemoryActivity(Static):
-    """Displays Redis/ChromaDB operations, hit latencies, and semantic cache LLM bypass flashes."""
+    """Displays Redis/Chroma hit latencies and cache-bypass flashes."""
 
     can_focus = True
 
-    def __init__(self, bus: EventBus, *, theme_name: str = "armory") -> None:
+    def __init__(self, bus: EventBus, *, theme_name: str = "armory", ascii_mode: bool = False) -> None:
         super().__init__(id="memory-panel", classes="hud-panel")
         self.bus = bus
         self.theme_name = theme_name
+        self.ascii_mode = ascii_mode
         self.redis_hits: int = 0
         self.redis_writes: int = 0
         self.chroma_hits: int = 0
         self.cache_bypasses: int = 0
         self.last_event: Optional[MemoryEvent] = None
-        self.recent: Deque[str] = deque(maxlen=4)
+        self.recent: Deque[str] = deque(maxlen=3)
         self._flash_ticks: int = 0
         self._dirty: bool = True
         self._unsubs = []
@@ -57,15 +60,13 @@ class MemoryActivity(Static):
                 self.redis_hits += 1
             elif op == "write":
                 self.redis_writes += 1
-        elif backend == "chroma":
-            if op == "hit":
-                self.chroma_hits += 1
-        if op == "bypass" or ev.bypassed_llm:
-            self.cache_bypasses += 1
+        elif backend == "chroma" and op == "hit":
+            self.chroma_hits += 1
+        if op in ("bypass", "hit") or ev.bypassed_llm:
+            if op == "bypass" or ev.bypassed_llm:
+                self.cache_bypasses += 1
             self._flash_ticks = 4
-
-        sim_str = f" sim={ev.similarity:.2f}" if ev.similarity is not None else ""
-        self.recent.appendleft(f"{backend}:{op} {ev.latency_ms:.1f}ms{sim_str}")
+        self.recent.appendleft(f"{backend}:{op} {ev.latency_ms:.0f}ms")
         self._dirty = True
         self.refresh_view()
 
@@ -81,22 +82,29 @@ class MemoryActivity(Static):
         self._dirty = False
         t = get_theme(self.theme_name)
 
-        hdr = Text("MEMORY // ", style=t.muted)
-        hdr.append("REDIS + CHROMA\n", style=f"bold {t.primary}")
+        line1 = Text(no_wrap=True)
+        line1.append("MEM ", style=f"bold {t.text}")
+        if self.last_event is None:
+            line1.append("standby", style=t.muted)
+            self.update(Group(line1))
+            return
 
-        stats = Text()
-        stats.append(f"R.HIT {self.redis_hits}  R.WR {self.redis_writes}  V.HIT {self.chroma_hits}  BYP ", style=t.text)
-        stats.append(f"{self.cache_bypasses}\n", style=f"bold {t.success}")
-
-        items = [hdr, stats]
         if self._flash_ticks > 0:
-            items.append(Text("[CACHE HIT] BYPASSED LLM", style=f"bold reverse {t.success}"))
-        elif self.last_event is not None:
-            items.append(Text(f"last: {self.last_event.detail[:32]}", style=t.muted))
+            line1.append(
+                f"{g(CHECK, self.ascii_mode)} hit {self.last_event.latency_ms:.0f}ms",
+                style=f"bold {t.success}",
+            )
+            if self.last_event.bypassed_llm:
+                line1.append(" BYPASS", style=f"bold {t.success}")
         else:
-            items.append(Text("awaiting memory lookups...", style=t.muted))
+            line1.append(
+                f"{self.last_event.backend} {self.last_event.operation} {self.last_event.latency_ms:.0f}ms",
+                style=t.text_secondary,
+            )
 
-        for row in list(self.recent)[:3]:
-            items.append(Text(f"  {row}", style=t.muted))
-
-        self.update(Group(*items))
+        line2 = Text(
+            f"R:{self.redis_hits}  V:{self.chroma_hits}  B:{self.cache_bypasses}",
+            style=t.muted,
+            no_wrap=True,
+        )
+        self.update(Group(line1, line2))
