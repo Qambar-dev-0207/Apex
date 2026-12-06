@@ -54,6 +54,7 @@ class HeaderBar(Static):
         self.budget_gated: bool = False
         self.simulated: bool = False
         self._logo_frame: int = 0
+        self._logo_tick_count: int = 0
         self._compact: bool = False
         self._dirty: bool = True
         self._unsubs = []
@@ -124,6 +125,9 @@ class HeaderBar(Static):
 
     def tick_logo(self) -> None:
         if self.reduced_motion or self._compact:
+            return
+        self._logo_tick_count += 1
+        if self._logo_tick_count % 2 != 0:
             return
         self._logo_frame = (self._logo_frame + 1) % max(1, len(self.sprites.get_logo().frames))
         self._dirty = True

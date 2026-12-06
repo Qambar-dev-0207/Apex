@@ -35,6 +35,7 @@ class ToolCallApproval(ModalScreen[ApprovalResult]):
         self.theme_name = theme_name
         self.remaining_sec: int = max(1, int(event.timeout_sec or 20))
         self.editing: bool = False
+        self._dismissed: bool = False
         self._timer = None
 
     def compose(self):
@@ -73,17 +74,39 @@ class ToolCallApproval(ModalScreen[ApprovalResult]):
     def on_unmount(self) -> None:
         if self._timer is not None:
             self._timer.stop()
+            self._timer = None
+
+    def on_screen_suspend(self) -> None:
+        if self._timer is not None:
+            self._timer.stop()
+            self._timer = None
+
+    def _safe_dismiss(self, result: ApprovalResult) -> None:
+        if self._dismissed:
+            return
+        self._dismissed = True
+        if self._timer is not None:
+            self._timer.stop()
+            self._timer = None
+        try:
+            self.dismiss(result)
+        except Exception:
+            pass
 
     def _update_countdown_label(self) -> None:
+        if self._dismissed:
+            return
         t = get_theme(self.theme_name)
         self.query_one("#approval-countdown", Static).update(
             Text(f"Auto-deny in {self.remaining_sec}s  (keys: y / n / e / a)", style=t.muted)
         )
 
     def _tick(self) -> None:
+        if self._dismissed:
+            return
         self.remaining_sec -= 1
         if self.remaining_sec <= 0:
-            self.dismiss("deny")
+            self._safe_dismiss("deny")
             return
         self._update_countdown_label()
 
@@ -93,13 +116,13 @@ class ToolCallApproval(ModalScreen[ApprovalResult]):
         return True
 
     def action_choose_allow(self) -> None:
-        self.dismiss("allow")
+        self._safe_dismiss("allow")
 
     def action_choose_deny(self) -> None:
-        self.dismiss("deny")
+        self._safe_dismiss("deny")
 
     def action_choose_always(self) -> None:
-        self.dismiss("always")
+        self._safe_dismiss("always")
 
     def action_toggle_edit(self) -> None:
         self.editing = True
@@ -110,7 +133,7 @@ class ToolCallApproval(ModalScreen[ApprovalResult]):
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id == "approval-edit-input":
-            self.dismiss(("edit", event.value.strip() or self.event.command))
+            self._safe_dismiss(("edit", event.value.strip() or self.event.command))
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         bid = event.button.id

@@ -275,11 +275,12 @@ class ApexHudApp(App[None]):
         self._unsubs.clear()
 
     def _subscribe_shell_events(self) -> None:
-        from src.ui.events import ToolCallRequested
+        from src.ui.events import ToolCallFinished, ToolCallRequested
 
         self._unsubs = [
             self.bus.subscribe(InputSubmitted, self._handle_input_submitted),
             self.bus.subscribe(ToolCallRequested, self._handle_tool_approval_request),
+            self.bus.subscribe(ToolCallFinished, self._handle_tool_finished_close_modal),
             self.bus.subscribe(TokenStream, self._stub_token),
             self.bus.subscribe(TaskGraphUpdated, self._stub_dag),
             self.bus.subscribe(TelemetryTick, self._stub_telemetry),
@@ -576,6 +577,16 @@ class ApexHudApp(App[None]):
         else:
             self.bus.resolve_approval(request_id, str(result))
 
+    def _handle_tool_finished_close_modal(self, ev: Any) -> None:
+        try:
+            screen = self.screen
+            if getattr(getattr(screen, "event", None), "request_id", None) == ev.request_id:
+                safe_fn = getattr(screen, "_safe_dismiss", None)
+                if callable(safe_fn):
+                    safe_fn("allow" if ev.success else "deny")
+        except Exception:
+            pass
+
     def _start_simulator(self, restart: bool = False) -> None:
         if self._sim_task is not None and not self._sim_task.done():
             if not restart:
@@ -589,7 +600,7 @@ class ApexHudApp(App[None]):
                 duration_sec=self.sim_duration,
                 speed=self.sim_speed,
                 loop_forever=(self.sim_duration <= 0),
-                auto_approve_tools=False,
+                auto_approve_modals=False,
             )
         )
 

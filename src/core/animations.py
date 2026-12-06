@@ -66,6 +66,7 @@ def _is_animatable(console: Console) -> bool:
         bool(getattr(console, "is_terminal", False))
         and "dumb" not in (sys.stdout.encoding or "").lower()
         and getattr(console, "_live", None) is None
+        and not getattr(console, "_live_stack", None)
     )
 
 

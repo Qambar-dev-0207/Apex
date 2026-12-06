@@ -85,6 +85,7 @@ class InputBar(Vertical):
         self.history: List[str] = []
         self._hist_idx: int = -1
         self._matching_cmds: List[str] = []
+        self._last_clock_str: str = ""
 
     def compose(self):
         yield OptionList(id="input-suggestions")
@@ -124,12 +125,16 @@ class InputBar(Vertical):
         hints.update(hint_text)
 
     def refresh_clock(self) -> None:
-        t = get_theme(self.theme_name)
         now = datetime.datetime.now().strftime("%H:%M:%S")
+        if now == self._last_clock_str:
+            return
+        self._last_clock_str = now
+        t = get_theme(self.theme_name)
         self.query_one("#hud-clock", Static).update(Text(now, style=t.muted))
 
     def set_theme_name(self, theme_name: str) -> None:
         self.theme_name = theme_name
+        self._last_clock_str = ""
         self.refresh_chrome()
         self.refresh_clock()
 

@@ -527,6 +527,29 @@ APEX is actively evolving across 5 strategic phases toward full ambient embodime
 
 ---
 
+## 🖥️ Armory HUD (Animated Terminal UI)
+
+APEX includes a Textual + Rich **Armory HUD** (`python main.py --tui`) built over a typed `EventBus` (`src/ui/events.py`) and a half-block 16×8 pixel mascot sprite engine (`src/ui/pixel/`):
+
+```bash
+# Live APEX Armory HUD (keeps default CLI unchanged when omitted)
+python main.py --tui
+
+# Reduced motion / pure ASCII modes
+python main.py --tui --no-anim
+python main.py --tui --ascii
+
+# Offline simulator showcase (no API keys, Redis, or Chroma needed)
+python -m src.ui.dev.simulator
+
+# Sprite sheet previewer (18 mascot poses, logo, 8x8 HUD icons, swarm avatars)
+python -m src.ui.pixel.preview
+```
+
+> Full HUD architecture, keybindings, event schema, and widget/sprite authoring guides: **[`docs/tui.md`](./docs/tui.md)**.
+
+---
+
 ## 📄 License & Attribution
 
 Distributed under the **MIT License**. Engineered for privacy, cognitive sovereignty, and autonomous efficiency.
