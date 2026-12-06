@@ -207,7 +207,7 @@ class ApexHudApp(App[None]):
                     )
                     DagCls = _optional_widget("src.ui.widgets.task_dag", "TaskDagView")
                     if DagCls is not None:
-                        yield DagCls(self.bus, theme_name=self.theme_name, reduced_motion=self.reduced_motion)
+                        yield DagCls(self.bus, theme_name=self.theme_name, reduced_motion=self.reduced_motion, ascii_mode=self.ascii_mode)
                     else:
                         yield _StubHudPanel("TASK DAG", "task-dag-panel", self.theme_name)
 
@@ -215,7 +215,7 @@ class ApexHudApp(App[None]):
                 with Vertical(id="center-rail", classes="hud-rail"):
                     StreamCls = _optional_widget("src.ui.widgets.reasoning_stream", "ReasoningStream")
                     if StreamCls is not None:
-                        yield StreamCls(self.bus, theme_name=self.theme_name, reduced_motion=self.reduced_motion)
+                        yield StreamCls(self.bus, theme_name=self.theme_name, reduced_motion=self.reduced_motion, ascii_mode=self.ascii_mode)
                     else:
                         yield _StubHudPanel("REASONING STREAM", "reasoning-stream-panel", self.theme_name)
 
@@ -235,12 +235,12 @@ class ApexHudApp(App[None]):
                     VoiceCls = _optional_widget("src.ui.widgets.voice_waveform", "VoiceWaveform")
                     EvoCls = _optional_widget("src.ui.widgets.evolve_panel", "EvolvePanel")
 
-                    yield TelCls(self.bus, theme_name=self.theme_name) if TelCls else _StubHudPanel("TELEMETRY", "telemetry-panel", self.theme_name)
+                    yield TelCls(self.bus, theme_name=self.theme_name, ascii_mode=self.ascii_mode) if TelCls else _StubHudPanel("TELEMETRY", "telemetry-panel", self.theme_name)
                     yield MemCls(self.bus, theme_name=self.theme_name) if MemCls else _StubHudPanel("MEMORY (REDIS/CHROMA)", "memory-panel", self.theme_name)
-                    yield SwarmCls(self.bus, sprite_library=self.sprites, theme_name=self.theme_name, color_mode=self.color_mode) if SwarmCls else _StubHudPanel("SWARM", "swarm-panel", self.theme_name)
-                    yield CompCls(self.bus, theme_name=self.theme_name) if CompCls else _StubHudPanel("CODE COMPASS", "compass-panel", self.theme_name)
-                    yield McpCls(self.bus, theme_name=self.theme_name) if McpCls else _StubHudPanel("MCP SERVERS", "mcp-panel", self.theme_name)
-                    yield VoiceCls(self.bus, theme_name=self.theme_name) if VoiceCls else _StubHudPanel("VOICE", "voice-panel", self.theme_name)
+                    yield SwarmCls(self.bus, sprite_library=self.sprites, theme_name=self.theme_name, color_mode=self.color_mode, reduced_motion=self.reduced_motion) if SwarmCls else _StubHudPanel("SWARM", "swarm-panel", self.theme_name)
+                    yield CompCls(self.bus, theme_name=self.theme_name, ascii_mode=self.ascii_mode) if CompCls else _StubHudPanel("CODE COMPASS", "compass-panel", self.theme_name)
+                    yield McpCls(self.bus, theme_name=self.theme_name, ascii_mode=self.ascii_mode) if McpCls else _StubHudPanel("MCP SERVERS", "mcp-panel", self.theme_name)
+                    yield VoiceCls(self.bus, theme_name=self.theme_name, ascii_mode=self.ascii_mode) if VoiceCls else _StubHudPanel("VOICE", "voice-panel", self.theme_name)
                     if EvoCls is not None:
                         yield EvoCls(self.bus, theme_name=self.theme_name)
 
@@ -322,6 +322,11 @@ class ApexHudApp(App[None]):
         self.query_one(InputBar).refresh_clock()
         if not self._paused and not self.reduced_motion:
             self.query_one(HeaderBar).tick_logo()
+            for method_name in ("tick_flow", "tick_shimmer", "tick_decay", "tick_avatars"):
+                for widget in self.query(".hud-panel"):
+                    fn = getattr(widget, method_name, None)
+                    if callable(fn):
+                        fn()
 
     def _apply_pause_state(self, width: int, blurred: Optional[bool] = None) -> None:
         if blurred is None:
