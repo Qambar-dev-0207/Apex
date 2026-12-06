@@ -13,10 +13,11 @@ Security:
 """
 
 import re
+import socket
 import ipaddress
 import asyncio
 from typing import Dict, Any, Optional
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin
 
 import httpx
 
@@ -36,23 +37,70 @@ _BLOCKED_NETWORKS = [
 ]
 
 _BLOCKED_HOSTNAMES = frozenset({
-    "localhost", "metadata.google.internal",
+    "localhost", "localhost.localdomain", "metadata.google.internal",
     "169.254.169.254",                         # AWS / GCP IMDS
     "metadata", "instance-data",
 })
 
 
+def _ip_is_blocked(ip_str: str) -> bool:
+    clean = (ip_str or "").split("%", 1)[0].strip()
+    addr = ipaddress.ip_address(clean)
+    return (
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_multicast
+        or addr.is_reserved
+        or addr.is_unspecified
+        or any(addr in net for net in _BLOCKED_NETWORKS)
+    )
+
+
 def _is_ssrf_target(hostname: str) -> bool:
-    """Return True if the hostname resolves to a private/internal address."""
-    h = hostname.lower().split(":")[0]
-    if h in _BLOCKED_HOSTNAMES:
+    """Return True if hostname is blocked or resolves to a private/internal IP."""
+    h = (hostname or "").lower().split(":")[0].strip("[]")
+    if not h or h in _BLOCKED_HOSTNAMES or h.endswith(".internal") or h.endswith(".local"):
         return True
     try:
-        addr = ipaddress.ip_address(h)
-        return any(addr in net for net in _BLOCKED_NETWORKS)
+        return _ip_is_blocked(h)
     except ValueError:
         pass
+    try:
+        infos = socket.getaddrinfo(h, None)
+        for info in infos:
+            ip_candidate = info[4][0]
+            try:
+                if _ip_is_blocked(ip_candidate):
+                    return True
+            except ValueError:
+                return True
+    except socket.gaierror:
+        # Unresolvable hostnames cannot reach private network via local DNS rebinding; fail on connect.
+        pass
     return False
+
+
+def validate_url_ssrf(url: str, require_scheme: bool = True) -> Optional[str]:
+    """
+    Validate an outbound HTTP(S) URL against SSRF rules.
+    Returns an error string if blocked/invalid, else None.
+    """
+    if not url or not isinstance(url, str) or not url.strip():
+        return "empty url"
+    try:
+        parsed = urlparse(url.strip())
+    except Exception as e:
+        return f"bad url: {e}"
+    scheme = (parsed.scheme or "").lower()
+    if require_scheme and scheme not in ("http", "https"):
+        return f"unsupported scheme: {scheme or '(none)'}"
+    hostname = parsed.hostname or ""
+    if not hostname:
+        return "missing hostname"
+    if _is_ssrf_target(hostname):
+        return "request to private/internal address blocked"
+    return None
 
 
 class WebFetchTool:
@@ -71,28 +119,35 @@ class WebFetchTool:
         if not url or not url.strip():
             return {"success": False, "error": "empty url", "output": ""}
         url = url.strip()
-        if not re.match(r"^https?://", url, re.I):
+        if "://" not in url:
             url = "https://" + url
-        try:
-            parsed = urlparse(url)
-            if parsed.scheme not in ("http", "https"):
-                return {"success": False, "error": f"unsupported scheme: {parsed.scheme}"}
-            hostname = parsed.hostname or ""
-            if not hostname:
-                return {"success": False, "error": "missing hostname"}
-            if _is_ssrf_target(hostname):
-                return {"success": False, "error": "request to private/internal address blocked"}
-        except Exception as e:
-            return {"success": False, "error": f"bad url: {e}"}
+        ssrf_err = validate_url_ssrf(url)
+        if ssrf_err:
+            return {"success": False, "error": ssrf_err}
 
         try:
+            current_url = url
+            max_redirects = 5
             async with httpx.AsyncClient(
                 timeout=self.DEFAULT_TIMEOUT,
-                follow_redirects=True,
+                follow_redirects=False,
                 headers={"User-Agent": self.USER_AGENT},
             ) as client:
-                resp = await client.get(url)
+                resp = None
+                for _ in range(max_redirects + 1):
+                    resp = await client.get(current_url)
+                    if resp.is_redirect and resp.headers.get("location"):
+                        next_url = urljoin(current_url, resp.headers["location"])
+                        redir_err = validate_url_ssrf(next_url)
+                        if redir_err:
+                            return {"success": False, "error": f"redirect blocked ({redir_err})"}
+                        current_url = next_url
+                        continue
+                    break
+                else:
+                    return {"success": False, "error": "too many redirects"}
                 resp.raise_for_status()
+                url = str(resp.url)
                 ctype = resp.headers.get("content-type", "").lower()
                 raw = resp.content[: self.MAX_BYTES]
         except httpx.HTTPStatusError as e:

@@ -10,14 +10,24 @@ Allows APEX to:
 """
 
 import os
+import re
 import json
 import logging
 from pathlib import Path
 from typing import Dict, Any, Optional
+from urllib.parse import urlparse, urljoin
 import httpx
 from dotenv import load_dotenv
+from src.core.api_security import sanitize_error
+from src.tools.web_fetch import validate_url_ssrf
 
 logger = logging.getLogger("apex.api_connector")
+
+_PROTECTED_ENV_VARS = frozenset({
+    "PATH", "PYTHONPATH", "PYTHONHOME", "LD_PRELOAD", "LD_LIBRARY_PATH",
+    "DYLD_INSERT_LIBRARIES", "COMSPEC", "SYSTEMROOT", "WINDIR", "HOME", "USERPROFILE",
+})
+_ENV_KEY_RX = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def mask_key(val: str) -> str:
@@ -34,9 +44,13 @@ def save_key_to_env(key_name: str, key_value: str, env_path: Optional[str] = Non
     Safely append or update an environment variable in the root .env file.
     Preserves existing lines and comments.
     """
-    key_name = key_name.strip().upper()
-    key_value = key_value.strip()
-    if not key_name:
+    key_name = (key_name or "").strip().upper()
+    key_value = (key_value or "").strip()
+    if not key_name or not _ENV_KEY_RX.match(key_name):
+        return False
+    if key_name in _PROTECTED_ENV_VARS:
+        return False
+    if any(ch in key_value for ch in ("\n", "\r", "\x00")):
         return False
 
     if not env_path:
@@ -178,9 +192,26 @@ class ApiConnectorTool:
                         "error": "Missing 'url' or 'endpoint' parameter to connect.",
                     }
 
+            ssrf_err = validate_url_ssrf(url)
+            if ssrf_err:
+                return {"success": False, "error": f"Blocked endpoint URL: {ssrf_err}"}
+
             try:
-                async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
-                    resp = await client.request(method, url, headers=headers)
+                current_url = url
+                req_headers = dict(headers)
+                async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+                    for _ in range(6):
+                        resp = await client.request(method, current_url, headers=req_headers)
+                        if resp.is_redirect and resp.headers.get("location"):
+                            next_url = urljoin(current_url, resp.headers["location"])
+                            redir_err = validate_url_ssrf(next_url)
+                            if redir_err:
+                                return {"success": False, "error": f"Redirect blocked: {redir_err}"}
+                            if urlparse(next_url).netloc != urlparse(current_url).netloc:
+                                req_headers = {k: v for k, v in req_headers.items() if k.lower() != "authorization"}
+                            current_url = next_url
+                            continue
+                        break
 
                 if resp.status_code in (401, 403):
                     req_key = api_key_name or f"{name.upper()}_API_KEY"
@@ -215,7 +246,7 @@ class ApiConnectorTool:
             except Exception as e:
                 return {
                     "success": False,
-                    "error": f"Failed to connect to '{url}': {str(e)}",
+                    "error": f"Failed to connect to '{url}': {sanitize_error(e)}",
                 }
 
         elif action in ("list", "status"):
@@ -254,6 +285,9 @@ class ApiConnectorTool:
 
             if not url:
                 return {"success": False, "error": f"No URL found for API call: {input_data}"}
+            ssrf_err = validate_url_ssrf(url)
+            if ssrf_err:
+                return {"success": False, "error": f"Blocked API URL: {ssrf_err}"}
 
             headers = data.get("headers") or {}
             key_name = data.get("api_key_name") or cfg.get("api_key_name")
@@ -264,15 +298,29 @@ class ApiConnectorTool:
             json_body = data.get("json") or data.get("body")
 
             try:
-                async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-                    resp = await client.request(method, url, headers=headers, params=params, json=json_body)
+                current_url = url
+                req_headers = dict(headers)
+                async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
+                    for _ in range(6):
+                        resp = await client.request(method, current_url, headers=req_headers, params=params, json=json_body)
+                        if resp.is_redirect and resp.headers.get("location"):
+                            next_url = urljoin(current_url, resp.headers["location"])
+                            redir_err = validate_url_ssrf(next_url)
+                            if redir_err:
+                                return {"success": False, "error": f"Redirect blocked: {redir_err}"}
+                            if urlparse(next_url).netloc != urlparse(current_url).netloc:
+                                req_headers = {k: v for k, v in req_headers.items() if k.lower() != "authorization"}
+                            current_url = next_url
+                            params = None
+                            continue
+                        break
                 return {
                     "success": resp.is_success,
                     "output": resp.text[:4000],
                     "status_code": resp.status_code,
                 }
             except Exception as e:
-                return {"success": False, "error": f"API request to '{url}' failed: {e}"}
+                return {"success": False, "error": f"API request to '{url}' failed: {sanitize_error(e)}"}
 
         return {
             "success": False,

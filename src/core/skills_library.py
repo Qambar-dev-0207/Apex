@@ -233,5 +233,24 @@ def get_god_mode_skills() -> List[Skill]:
             ),
             tier="Unique",
             usage_count=10
+        ),
+        Skill(
+            name="Unslop: Top-1% UI & 3D Web Craft",
+            description="Ultimate Design Skill (CC-BY-4.0 @heydamir): Strips AI slop, enforces 4px spacing grid, single world-tinted neutral ramp, quiet chrome, 1 bright hero/3D centerpiece, and crisp typography when building any website or UI.",
+            query_pattern="unslop design build website landing page 3d ui component frontend",
+            plan_template=ExecutionPlan(
+                task_plan=[
+                    TaskStep(id=1, action="Audit UI & derive bespoke Direction (Product, Character, World, One Bright Moment, Signature)", description="Establish non-template product direction and neutral/accent palette", tool="workspace", input_data="summarize", dependencies=[]),
+                    TaskStep(id=2, action="Fetch/inspect real 3D/visual assets and design layout", description="Source genuine open-source 3D GLTF/GLB assets or craft PBR procedural architecture", tool="web_search", input_data="open source gltf glb 3d building model khronos github raw", dependencies=[1]),
+                    TaskStep(id=3, action="Implement Unslop UI passes (Spacing -> Copy -> Color -> Type -> Layout -> 3D/Motion) & verify build", description="Ship clean React/Next/Three.js code and verify TypeScript + build", tool="shell", input_data="npm run build", dependencies=[1, 2])
+                ],
+                tools_required=["workspace", "web_search", "shell"],
+                requires_clarification=False,
+                summary="Ultimate Skill [Unslop] top-1% UI & 3D web craft pipeline."
+            ),
+            tier="Ultimate",
+            ultimate_name="Unslop AI",
+            usage_count=50,
+            evolution_history=["Integrated Unslop AI design discipline by Damir Sokolovsky (@heydamir, CC-BY-4.0)."]
         )
     ]

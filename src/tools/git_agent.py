@@ -36,8 +36,19 @@ class GitAgent:
         if cached: args.append("--cached")
         return self._run(args)
 
+    @staticmethod
+    def _is_safe_arg(val: str) -> bool:
+        if not isinstance(val, str) or not val.strip():
+            return False
+        s = val.strip()
+        if s.startswith("-") or "\x00" in s or "\n" in s or "\r" in s:
+            return False
+        return True
+
     def add(self, files: str = ".") -> Dict[str, Any]:
-        return self._run(["add", files])
+        if not self._is_safe_arg(files):
+            return {"success": False, "output": "", "error": "Invalid git add target (flag or control char rejected)"}
+        return self._run(["add", "--", files.strip()])
 
     def commit(self, message: str) -> Dict[str, Any]:
         self.console.print(f"\n[bold yellow]APEX wants to COMMIT changes:[/bold yellow]")
@@ -59,7 +70,9 @@ class GitAgent:
         return self._run(["log", "-n", str(n), "--oneline"])
 
     def checkout(self, branch: str, create: bool = False) -> Dict[str, Any]:
+        if not self._is_safe_arg(branch):
+            return {"success": False, "output": "", "error": "Invalid branch name (flag or control char rejected)"}
         args = ["checkout"]
         if create: args.append("-b")
-        args.append(branch)
+        args.append(branch.strip())
         return self._run(args)

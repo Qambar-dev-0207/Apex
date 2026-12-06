@@ -21,6 +21,8 @@ _HARD_DENY_PATTERNS = [
     re.compile(r"\bpkill\s+-9\s+-f\b", re.I),                  # kill all processes
     re.compile(r"\bsudo\s+rm\s+-rf\s+/", re.I),               # sudo rm -rf /
     re.compile(r"\bsudo\s+dd\b", re.I),                        # sudo dd
+    re.compile(r"\b(irm|iwr)\b.*\|\s*(iex|invoke-expression)\b", re.I),  # powershell remote pipe
+    re.compile(r"\bpowershell\b.*-e(nc|ncodedcommand)?\s+", re.I),        # obfuscated encoded powershell
 ]
 
 MAX_OUTPUT_BYTES = 512 * 1024  # 512 KB stdout cap

@@ -12,9 +12,9 @@ class CodingPipeline:
     """
     Upgraded Coding Pipeline (L5B).
     Stack:
-      1. Architecture Spec   — MiniMax 2.5 via OpenRouter (free, broad context)
-      2. Core Implementation — Xiaomi MiMo v2.5-pro (replaces ChatGPT Codex)
-      3. Automated Validation — Gemini 2.5 Flash
+      1. Architecture Spec    — Qwen 3.8 27B via Groq (fast open-source architect)
+      2. Core Implementation  — Open-Source Coding Brain (Qwen 3.8 27B / MimoClient)
+      3. Automated Validation — Gemini 3.8 Flash
     """
 
     def __init__(self):
@@ -24,14 +24,23 @@ class CodingPipeline:
         self.validator = CodeValidator(model_name="gemini-3.8-flash")
 
     async def _call_minimax(self, prompt: str) -> str:
+        if self.mimo and self.mimo.is_online:
+            out = await self.mimo.aget_completion(
+                prompt,
+                system_prompt="You are a top-1% software & UI architect. Output clean JSON only.",
+                max_tokens=2048,
+                temperature=0.3,
+            )
+            if out and not out.startswith("[Client"):
+                return out
         if not self.openrouter_api_key:
-            return "MiniMax Error: OPENROUTER_API_KEY missing."
+            return "Spec Error: No coding brain or OPENROUTER_API_KEY configured."
         headers = {
             "Authorization": f"Bearer {self.openrouter_api_key}",
             "Content-Type": "application/json",
         }
         payload = {
-            "model": "minimax/minimax-m2.5:free",
+            "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
             "messages": [{"role": "user", "content": prompt}],
         }
         async with httpx.AsyncClient(timeout=30.0) as client:
@@ -41,7 +50,11 @@ class CodingPipeline:
                 json=payload,
             )
             data = res.json()
-            return data["choices"][0]["message"]["content"]
+            from src.core.safe_utils import safe_json_loads
+            choices = data.get("choices") or []
+            if choices:
+                return choices[0].get("message", {}).get("content", "") or ""
+            return ""
 
     async def execute_task(self, task_description: str) -> Dict[str, Any]:
         """

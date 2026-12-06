@@ -64,16 +64,19 @@ class FilesystemAgent:
         else:
             rel_posix = abs_path.replace("\\", "/")
 
-        if not mutating:
-            return None
-
         # Normalize to check blocked segments/prefixes on relative path or basename
         norm = rel_posix.lstrip("./")
         parts = [p for p in norm.split("/") if p]
         base = os.path.basename(abs_path)
+        env_safe_examples = {".env.example", ".env.sample", ".env.template"}
+        base_lower = base.lower()
+        if not mutating and base_lower in env_safe_examples:
+            return None
         for b in BLOCKED_PATHS:
             b_clean = b.rstrip("/")
-            if b_clean in parts or norm.startswith(b) or base == b_clean or base.startswith(".env"):
+            if not mutating and b_clean == ".git":
+                continue
+            if b_clean in parts or norm.startswith(b) or base == b_clean or (base_lower.startswith(".env") and base_lower not in env_safe_examples):
                 return f"Path blocked by security policy: {path}"
         ext = os.path.splitext(abs_path)[1].lower()
         if ext in BLOCKED_EXTENSIONS:
@@ -144,6 +147,9 @@ class FilesystemAgent:
         Optionally extracts a specific 1-indexed line range [start_line, end_line].
         """
         try:
+            safety_err = self._check_path_safety(path, mutating=False)
+            if safety_err:
+                return {"success": False, "error": safety_err}
             if not os.path.exists(path):
                 return {"success": False, "error": f"File not found: {path}"}
 
@@ -355,6 +361,9 @@ class FilesystemAgent:
         Lists files and subdirectories at path.
         """
         try:
+            safety_err = self._check_path_safety(path, mutating=False)
+            if safety_err:
+                return {"success": False, "error": safety_err}
             if os.path.isdir(path):
                 entries = sorted(os.listdir(path))
                 return {
@@ -373,12 +382,17 @@ class FilesystemAgent:
         Finds text patterns in workspace files.
         """
         try:
+            safety_err = self._check_path_safety(dir_path, mutating=False)
+            if safety_err:
+                return {"success": False, "error": safety_err}
             results = []
             for root, _, files in os.walk(dir_path):
                 if any(x in root for x in ['.git', '__pycache__', 'node_modules', 'venv', 'data', '.apex']):
                     continue
                 for file in files:
                     path = os.path.join(root, file)
+                    if self._check_path_safety(path, mutating=False):
+                        continue
                     try:
                         with open(path, 'r', encoding='utf-8', errors='ignore') as f:
                             for i, line in enumerate(f):
@@ -404,8 +418,14 @@ class FilesystemAgent:
         """
         try:
             import glob
+            safety_err = self._check_path_safety(dir_path, mutating=False)
+            if safety_err:
+                return {"success": False, "error": safety_err}
             search_pattern = os.path.join(dir_path, pattern) if not os.path.isabs(pattern) else pattern
-            files = sorted(glob.glob(search_pattern, recursive=True))
+            files = sorted(
+                f for f in glob.glob(search_pattern, recursive=True)
+                if self._check_path_safety(f, mutating=False) is None
+            )
             return {
                 "success": True,
                 "output": "\n".join(files) if files else "No matching files.",

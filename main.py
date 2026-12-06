@@ -652,15 +652,35 @@ class APEXEngine:
                     await dispatch_harness(engine, console, user_input, trigger="keyword")
                     return True
 
+            had_pending_clarification = bool(getattr(engine, "pending_clarification", None))
             effective_input = user_input
-            if getattr(engine, "pending_clarification", None):
+            if had_pending_clarification:
                 pending = engine.pending_clarification
                 effective_input = (
                     f"{pending['original_prompt']}\n\n"
-                    f"Clarifications:\n{user_input}"
+                    f"User decision / clarifications:\n{user_input}"
                 )
                 engine.pending_clarification = None
                 console.print("[dim bright_magenta][resuming with clarifications][/dim bright_magenta]")
+            elif re.match(r"^\s*(?:i\s+want|i'?d\s+like|i\s+need|we\s+need|can\s+we\s+have)\b", user_input, re.I):
+                low_wish = user_input.lower()
+                has_explicit_build = bool(re.search(
+                    r"\b(?:build|create|implement|write|fix|for me|do it|add it|make it)\b",
+                    low_wish,
+                ))
+                has_explicit_help = bool(re.search(
+                    r"\b(?:help|explain|how do|how to|guide|tutorial|why)\b",
+                    low_wish,
+                ))
+                if not has_explicit_build and not has_explicit_help:
+                    engine.pending_clarification = {"original_prompt": user_input}
+                    console.print(Panel(
+                        "Do you want step-by-step guidance on how to implement this, or should I build it directly for you?\n"
+                        "[dim]Reply 'help' or 'build it for me' (zero tokens wasted until you choose).[/dim]",
+                        title="HELP OR BUILD?",
+                        border_style="gold1",
+                    ))
+                    return True
 
             # Direct intercept for executing self-evolution proposals
             low_in = user_input.lower().strip()
@@ -750,20 +770,20 @@ class APEXEngine:
             async with status_ticker(console, style="bright_cyan") as ticker:
                 if engine.economy_mode:
                     await ticker.set("Heuristic classify (economy mode)")
-                    classification = engine.classifier.heuristic_classify(user_input)
+                    classification = engine.classifier.heuristic_classify(effective_input)
                 else:
-                    decision = await engine.classifier.reflex.decide(user_input)
+                    decision = await engine.classifier.reflex.decide(effective_input)
                     if not decision.needs_llm:
                         await ticker.set("Reflex deterministic — skipping Gemini classify")
                         classification = decision.to_classification()
                     elif not decision.prefetch_hint:
                         await ticker.set("Gemini classify (no prefetch — adaptive gate)")
-                        classification = await engine.classifier.classify(user_input)
+                        classification = await engine.classifier.classify(effective_input)
                     else:
                         active = engine.workspace.get_active()
                         prefetch_bundle = PrefetchBundle(
                             hints=decision.prefetch_hint,
-                            prompt=user_input,
+                            prompt=effective_input,
                             session_id=engine.session_id,
                             memory_manager=engine.memory_manager,
                             code_compass=engine.code_compass,
@@ -777,7 +797,7 @@ class APEXEngine:
                             f"Prefetching {','.join(decision.prefetch_hint)} + Gemini classify in parallel"
                         )
                         classify_task = asyncio.create_task(
-                            engine.classifier.classify(user_input)
+                            engine.classifier.classify(effective_input)
                         )
                         prefetch_results, classification = await asyncio.gather(
                             prefetch_bundle.await_all(timeout=3.0),
@@ -790,12 +810,12 @@ class APEXEngine:
                             pruned_knowledge = prefetch_results["memory"]
                         else:
                             await ticker.set("Pruning knowledge graph")
-                            pruned_knowledge = await engine.knowledge_visualizer.get_pruned_context(user_input)
+                            pruned_knowledge = await engine.knowledge_visualizer.get_pruned_context(effective_input)
                     else:
                         pruned_knowledge = ""
 
                 await ticker.set("Selecting execution path")
-                path = engine.router.route(classification, user_input=user_input)
+                path = engine.router.route(classification, user_input=effective_input)
 
 
 
@@ -904,7 +924,7 @@ class APEXEngine:
                     if engine.gemini_client:
                         plan = await thinking_cascade(
                             engine.gemini_client.generate_plan(
-                                user_input,
+                                effective_input,
                                 engine.session_id,
                                 file_paths=valid_files,
                                 personality_prompt=apex_state,
@@ -944,8 +964,11 @@ class APEXEngine:
                     if plan.socratic_insight:
                         console.print(Panel(f"[italic]{plan.socratic_insight}[/italic]", title="CRITIQUE", border_style="magenta"))
 
-                    # Conversational / Q&A response — no tool steps to execute
+                    # Conversational / Q&A / help-vs-build clarification — no tool steps yet
                     if not has_tasks:
+                        if getattr(plan, "requires_clarification", False):
+                            engine.pending_clarification = {"original_prompt": effective_input}
+                            console.print("[dim]Reply with your choice (e.g. 'help' or 'build it for me'), or enter a new request.[/dim]")
                         await engine.memory_manager.store_interaction(
                             engine.session_id, user_input, plan.summary or "", project_name=engine.active_project_name
                         )
@@ -953,7 +976,8 @@ class APEXEngine:
                             await engine.voice.speak(plan.summary or "")
                         return True
 
-                    is_coding_task = (classification or {}).get("intent") == "coding" or any(k in user_input.lower() for k in ["code", "implement", "refactor", "write tool", "fix bug"])
+                    _build_verbs = ("code", "implement", "refactor", "write tool", "fix bug", "build", "create", "website", "3d", "design", "add it for me", "for me")
+                    is_coding_task = (classification or {}).get("intent") == "coding" or any(k in effective_input.lower() for k in _build_verbs)
 
                     if is_coding_task:
                         approved = False
@@ -1018,7 +1042,7 @@ class APEXEngine:
                     # Dispatch plan execution
                     plan_tasks = getattr(plan, "task_plan", None) or getattr(plan, "steps", None) or []
                     harness_goal = (
-                        f"Execute the plan:\n{plan.summary}\nTasks: "
+                        f"User Request: {effective_input}\nExecute the plan:\n{plan.summary}\nTasks: "
                         + ", ".join(
                             f"{(t.get('tool') if isinstance(t, dict) else getattr(t, 'tool', None)) or 'think'}:"
                             f"{(t.get('action') if isinstance(t, dict) else getattr(t, 'action', None)) or ''}"
@@ -1026,16 +1050,22 @@ class APEXEngine:
                         )
                     )
                     
-                    if (classification or {}).get("intent") == "coding" or any(k in user_input.lower() for k in ["code", "implement", "refactor", "write tool", "fix bug"]):
+                    _build_exec_verbs = ("code", "implement", "refactor", "write tool", "fix bug", "build", "create", "website", "3d", "design", "add it for me", "for me")
+                    if (classification or {}).get("intent") == "coding" or any(k in effective_input.lower() for k in _build_exec_verbs):
                         console.print("[dim cyan][auto-harness coding task][/dim cyan]")
                         # Run harness
                         results = await engine.harness.run(harness_goal) or {}
                         response = results.get("summary") or results.get("error") or "Coding task executed."
                         
                         _plan_elapsed = time.time() - t0
+                        _coder_model = (
+                            engine.harness.mimo.model
+                            if (getattr(engine.harness, "mimo", None) and engine.harness.mimo.is_online)
+                            else "qwen/qwen3.8-27b"
+                        )
                         engine.spend_tracker.log_interaction(
                             session_id=engine.session_id,
-                            model=engine.harness.mimo.model if (engine.harness.mimo and engine.harness.mimo.is_online) else "z-ai/glm-5.2",
+                            model=_coder_model,
                             tokens_in=len(harness_goal) // 4,
                             tokens_out=len(response) // 4,
                             compute_sec=_plan_elapsed,
@@ -1120,7 +1150,7 @@ class APEXEngine:
 
 
 def clear_console():
-    os.system('cls' if os.name == 'nt' else 'clear')
+    Console().clear()
 
 
 # ── auto-spawn dispatch (shared by prefix / keyword / complexity gates) ──────
@@ -1571,8 +1601,9 @@ async def cmd_status(engine):
     table.add_row("Daily spend", f"${spend:.4f}")
     table.add_row("Gemini", "online" if engine.gemini_client else "[red]offline[/red]")
     table.add_row("Groq", "online" if engine.groq_client.client else "[red]offline[/red]")
-    mimo_online = bool(engine.parallel_executor.coding_pipeline.mimo.is_online)
-    table.add_row("MiMo v2.5-pro", "online" if mimo_online else "[red]offline[/red]")
+    coder = engine.parallel_executor.coding_pipeline.mimo
+    coder_online = bool(coder.is_online)
+    table.add_row(f"Coder ({coder.model})", "online" if coder_online else "[red]offline[/red]")
     table.add_row("Safety mode", engine.parallel_executor.safety_guard.mode)
     table.add_row("MCP servers", ", ".join(engine.mcp_client.sessions.keys()) or "[dim]none[/dim]")
     engine.console.print(table)
@@ -3115,6 +3146,8 @@ async def main():
     console.print(f"[bold green]✓ CODEBASE MAPPED: {len(active.file_tree)} files.[/bold green]")
 
     home = os.path.expanduser("~")
+    builtin_skills_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src", "core", "skills")
+    engine.learning_manager.load_markdown_skills(builtin_skills_dir)
     skills_dir = os.path.join(home, ".apex", "skills")
     engine.learning_manager.load_markdown_skills(skills_dir)
 

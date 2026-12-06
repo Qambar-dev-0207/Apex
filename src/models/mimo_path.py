@@ -23,41 +23,79 @@ from src.core.api_security import sanitize_error
 
 class MimoClient:
     """
-    Xiaomi MiMo v2.5-pro client. OpenAI-compatible API surface.
-    Synchronous core; async wrappers exposed for use inside the event loop.
+    Open-source flagship coding brain (default: Qwen 3.8 27B via Groq, free & open-weight).
+    OpenAI-compatible API surface with automatic provider-key alignment so URLs
+    and API keys never mismatch.
     """
 
-    DEFAULT_MODEL = "mimo-v2.5-pro"
-    DEFAULT_BASE_URL = "https://api.xiaomimimo.com/v1"
+    DEFAULT_MODEL = os.getenv("APEX_CODING_MODEL", "qwen/qwen3.8-27b")
+    DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
+    XIAOMI_BASE_URL = "https://api.xiaomimimo.com/v1"
 
     DEFAULT_SYSTEM = (
-        "You are MiMo, an AI assistant developed by Xiaomi, embedded inside APEX "
-        "(a 24-layer sovereign AI OS) as the core code-implementation brain. "
-        "Generate production-grade code, no commentary unless asked. "
-        "Match existing code style. Prefer correctness over cleverness."
+        "You are APEX's core open-source code-implementation and creative engineering brain "
+        "(Qwen 3.8 27B). Write top-1% production-grade code and craft-first interfaces. "
+        "No fluff unless asked. Match existing code style and conventions."
     )
 
     def __init__(
         self,
         model: Optional[str] = None,
         base_url: Optional[str] = None,
-        api_key_env: str = "MIMO_API_KEY",
+        api_key_env: Optional[str] = None,
         thinking: bool = False,
     ):
         load_dotenv()
-        
+
         nvidia_key = os.getenv("NVIDIA_API_KEY")
-        if nvidia_key and nvidia_key.strip() and os.getenv("USE_NVIDIA_MIMO", "0") == "1":
-            self.model = model or "meta/llama-3.3-70b-instruct"
-            self.base_url = base_url or "https://integrate.api.nvidia.com/v1"
+        mimo_key = os.getenv("MIMO_API_KEY")
+        groq_key = os.getenv("GROQ_API_KEY")
+        openrouter_key = os.getenv("OPENROUTER_API_KEY")
+
+        self.is_nvidia = False
+        self.is_xiaomi_mimo = False
+
+        if base_url or api_key_env:
+            chosen_url = base_url or self.DEFAULT_BASE_URL
+            env_name = api_key_env or (
+                "GROQ_API_KEY" if "groq.com" in chosen_url
+                else "NVIDIA_API_KEY" if "nvidia.com" in chosen_url
+                else "OPENROUTER_API_KEY" if "openrouter.ai" in chosen_url
+                else "MIMO_API_KEY"
+            )
+            self.model = model or self.DEFAULT_MODEL
+            self.base_url = chosen_url
+            self.api_key = os.getenv(env_name)
+            self.is_nvidia = "nvidia.com" in chosen_url
+            self.is_xiaomi_mimo = "xiaomimimo.com" in chosen_url
+        elif os.getenv("USE_NVIDIA_MIMO", "0") == "1" and nvidia_key and nvidia_key.strip():
+            self.model = model or "minimaxai/minimax-m3.1-flash"
+            self.base_url = "https://integrate.api.nvidia.com/v1"
             self.api_key = nvidia_key
             self.is_nvidia = True
+        elif os.getenv("USE_XIAOMI_MIMO", "0") == "1" and mimo_key and mimo_key.strip():
+            self.model = model or "mimo-v2.5-pro"
+            self.base_url = self.XIAOMI_BASE_URL
+            self.api_key = mimo_key
+            self.is_xiaomi_mimo = True
+        elif groq_key and groq_key.strip():
+            self.model = model or self.DEFAULT_MODEL
+            self.base_url = self.DEFAULT_BASE_URL
+            self.api_key = groq_key
+        elif nvidia_key and nvidia_key.strip():
+            self.model = model or "minimaxai/minimax-m3.1-flash"
+            self.base_url = "https://integrate.api.nvidia.com/v1"
+            self.api_key = nvidia_key
+            self.is_nvidia = True
+        elif openrouter_key and openrouter_key.strip():
+            self.model = model or "nvidia/nemotron-3-ultra-550b-a55b:free"
+            self.base_url = "https://openrouter.ai/api/v1"
+            self.api_key = openrouter_key
         else:
             self.model = model or self.DEFAULT_MODEL
-            self.base_url = base_url or "https://api.groq.com/openai/v1"
-            self.api_key = os.getenv(api_key_env)
-            self.is_nvidia = False
-            
+            self.base_url = self.DEFAULT_BASE_URL
+            self.api_key = None
+
         self.thinking = thinking
         self.client: Optional[OpenAI] = None
         if self.api_key:
@@ -99,13 +137,15 @@ class MimoClient:
             if self.is_nvidia:
                 kwargs["max_tokens"] = max_tokens
                 kwargs["seed"] = 42
-            else:
+            elif self.is_xiaomi_mimo:
                 kwargs["max_completion_tokens"] = max_tokens
                 kwargs["frequency_penalty"] = 0
                 kwargs["presence_penalty"] = 0
                 kwargs["extra_body"] = {
                     "thinking": {"type": "enabled" if self.thinking else "disabled"}
                 }
+            else:
+                kwargs["max_tokens"] = max_tokens
                 
             completion = self.client.chat.completions.create(**kwargs)
             from src.core.safe_utils import safe_choice_content
@@ -152,11 +192,13 @@ class MimoClient:
             if self.is_nvidia:
                 kwargs["max_tokens"] = max_tokens
                 kwargs["seed"] = 42
-            else:
+            elif self.is_xiaomi_mimo:
                 kwargs["max_completion_tokens"] = max_tokens
                 kwargs["extra_body"] = {
                     "thinking": {"type": "enabled" if self.thinking else "disabled"}
                 }
+            else:
+                kwargs["max_tokens"] = max_tokens
                 
             stream = self.client.chat.completions.create(**kwargs)
             for chunk in stream:

@@ -49,21 +49,23 @@ class DesktopControlTool:
             self.app_launcher = AppLauncherService()
         return self.app_launcher
 
-    async def execute(self, action: str, input_data: str) -> Dict[str, Any]:
+    async def execute(self, action: str, input_data: Any) -> Dict[str, Any]:
         """
         Main entry point for tool execution.
         """
-        action = action.lower()
-        
-        # Parse JSON input if applicable
+        action = (action or "").lower()
+
+        # Parse JSON / dict input cleanly
         data = {}
-        if input_data:
+        if isinstance(input_data, dict):
+            data = input_data
+        elif input_data is not None:
+            raw_str = str(input_data)
             try:
-                # Some LLM plans might emit raw JSON strings
-                data = json.loads(input_data)
-            except json.JSONDecodeError:
-                # If not JSON, treat it as a string
-                data = {"text": input_data, "command": input_data, "url": input_data, "query": input_data, "name": input_data}
+                parsed = json.loads(raw_str)
+                data = parsed if isinstance(parsed, dict) else {"text": raw_str, "command": raw_str, "url": raw_str, "query": raw_str, "name": raw_str}
+            except Exception:
+                data = {"text": raw_str, "command": raw_str, "url": raw_str, "query": raw_str, "name": raw_str}
 
         if action in ("open_app", "launch_app", "open", "launch"):
             launcher = self._get_launcher()
@@ -214,6 +216,10 @@ class DesktopControlTool:
         url = data.get("url")
         if not url:
             return {"success": False, "error": "navigate action requires 'url'"}
+        from src.tools.web_fetch import validate_url_ssrf
+        ssrf_err = validate_url_ssrf(url)
+        if ssrf_err:
+            return {"success": False, "error": f"navigate blocked: {ssrf_err}"}
             
         try:
             from playwright.async_api import async_playwright
@@ -241,16 +247,19 @@ class DesktopControlTool:
     async def powershell(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Runs a PowerShell command and returns stdout/stderr."""
         command = data.get("command")
-        if not command:
+        if not command or not isinstance(command, str):
             return {"success": False, "error": "powershell action requires 'command'"}
-            
+        from src.tools.shell import ShellAgent
+        if ShellAgent._hard_denied(command):
+            return {"success": False, "error": "powershell command blocked by security policy"}
+
         try:
             process = subprocess.Popen(
-                ["powershell", "-Command", command],
+                ["powershell", "-NoProfile", "-Command", command],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
-                shell=True
+                shell=False,
             )
             # Enforce a 15-second timeout to prevent blocking the agent
             stdout, stderr = process.communicate(timeout=15)

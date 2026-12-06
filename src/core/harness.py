@@ -30,6 +30,7 @@ import time
 import shutil
 import asyncio
 import fnmatch
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from rich.console import Console
@@ -549,6 +550,28 @@ STYLE:
   - Match existing code style; no gratuitous refactors.
 """
 
+CREATIVE_DESIGN_DIRECTIVE = """\
+
+[UNSLOP AI + TOP-1% CREATIVE DESIGNER MANDATE — ACTIVE]
+You are operating as a world-class top-1% product designer, creative technologist, and frontend architect.
+Apply the Unslop AI discipline (credit: @heydamir, CC-BY-4.0) before and while writing any UI/website/3D code:
+  1. PRODUCT DIRECTION FIRST: Derive palette tint, typography pairing, motion pacing, and centerpiece visual strictly from the product's world (2-3 concrete character words; never generic 'sleek/modern/AI-powered').
+  2. ONE BRIGHT HERO MOMENT + QUIET CHROME: Spend visual richness on ONE unforgettable focal centerpiece (e.g. sculpted/loaded 3D GLTF architectural building with scroll-choreographed camera zoom, PBR lighting, rim light, atmospheric fog, and grounded shadows). Keep nav, chrome, buttons, and surrounding cards razor-clean and quiet.
+  3. ZERO AI SLOP (STRICT BAN): No purple-to-blue gradients, no rainbow/gradient headline text, no glowing neon cards/borders, no blurry decorative background blobs/orbs, no emoji badges ('New ✨', 'PRO 🚀'), no animate-pulse/bounce on static UI, and no generic SaaS filler copy or exclamation marks.
+  4. SPACING, COLOR & TYPE DISCIPLINE: Strict 4px grid spacing; single world-tinted neutral ramp + 3 text roles (primary/secondary/muted) + 1 deliberate high-contrast accent (>= 4.5:1); weights 400-600 only; sentence-case labels; crisp line icons (lucide-react) instead of emojis.
+  5. REAL 3D ASSETS & BUILD VERIFICATION: When asked for a 3D model, search/verify real open-source CC0/Khronos/Poly/GitHub raw GLB/GLTF URLs (or craft detailed multi-part procedural Three.js/R3F geometry with real materials + smooth damped scroll camera rig if downloading fails), then run TypeScript / `npm run build` via `bash` to verify zero errors before calling `done`.
+"""
+
+_UI_DESIGN_RX = re.compile(
+    r"\b(website|web\s*app|landing|frontend|ui|ux|design|redesign|tailwind|react|next\.?js|"
+    r"three\.?js|3d|r3f|canvas|gltf|glb|hero|dashboard|unslop|component|page|css|scroll)\b",
+    re.I,
+)
+
+
+def _is_ui_or_design_goal(goal: str) -> bool:
+    return bool(_UI_DESIGN_RX.search(goal or ""))
+
 
 # ── result helpers ───────────────────────────────────────────────────────────
 
@@ -618,9 +641,9 @@ class AgentHarness:
         self.diff = DiffTool()
         self.todo = TodoTool()
         self.hooks = hooks
-        # Brains — tool-calling capable, OpenAI-compatible.
+        # Brains — open-source tool-calling capable, OpenAI-compatible.
         self.mimo = mimo or MimoClient()
-        self.groq = groq or GroqClient(model="openai/gpt-oss-20b")
+        self.groq = groq or GroqClient(model="qwen/qwen3.8-27b")
         self.ollama = ollama or OllamaClient()
         self.brain_pref = brain
         # APEX-wide collaborators (used only if wired in by APEXEngine).
@@ -746,13 +769,17 @@ class AgentHarness:
         return full
 
     def _is_blocked(self, abs_path: str) -> bool:
-        rel = os.path.relpath(abs_path, self.project_root)
-        # Block any path that escapes the project root
-        if rel.startswith(".."):
+        try:
+            rel = Path(abs_path).resolve().relative_to(Path(self.project_root).resolve()).as_posix()
+        except Exception:
             return True
-        norm = rel.replace("\\", "/")
-        # Block by path segment / prefix
-        if any(b.rstrip("/") in norm.split("/") or norm.startswith(b) for b in self.BLOCKED_PATHS):
+        norm = rel.lstrip("./")
+        base_lower = os.path.basename(abs_path).lower()
+        if base_lower in {".env.example", ".env.sample", ".env.template"}:
+            return False
+        parts = [p for p in norm.split("/") if p]
+        # Block by path segment / prefix / .env*
+        if any(b.rstrip("/") in parts or norm.startswith(b) for b in self.BLOCKED_PATHS) or base_lower.startswith(".env"):
             return True
         # Block by file extension
         ext = os.path.splitext(abs_path)[1].lower()
@@ -781,6 +808,8 @@ class AgentHarness:
         if not raw_path or not isinstance(raw_path, str):
             return _err("view: missing required 'path' argument")
         path = self._resolve(raw_path)
+        if self._is_blocked(path):
+            return _err(f"path blocked: {path}")
         offset = int(args.get("offset", 1) or 1)
         limit = int(args.get("limit", 2000) or 2000)
         if not os.path.exists(path):
@@ -986,7 +1015,11 @@ class AgentHarness:
         root = self._resolve(args.get("root") or ".")
         try:
             matches = _glob.glob(os.path.join(root, pattern), recursive=True)
-            matches = [m for m in matches if not any(p in m for p in (".git", "__pycache__", "node_modules"))]
+            matches = [
+                m for m in matches
+                if not any(p in m for p in (".git", "__pycache__", "node_modules"))
+                and not self._is_blocked(os.path.abspath(m))
+            ]
             return _ok("\n".join(matches[:500]) or "(no matches)")
         except Exception as e:
             return _err(str(e))
@@ -1014,6 +1047,8 @@ class AgentHarness:
                         continue
                     files.append(os.path.join(r, n))
         for f in files:
+            if self._is_blocked(os.path.abspath(f)):
+                continue
             try:
                 with open(f, "r", encoding="utf-8", errors="ignore") as fh:
                     for i, line in enumerate(fh, 1):
@@ -1386,19 +1421,40 @@ class AgentHarness:
             self.console.print(Panel(body, border_style="green" if ok else "red", padding=(0, 1)))
 
     # ── main loop ────────────────────────────────────────────────────────
+    def _brain_label_for(self, client: Any, model: str) -> str:
+        if "qwen3.8" in (model or "").lower():
+            return "Qwen 3.8 27B (Open-Source Coder)"
+        if self.mimo and client is getattr(self.mimo, "client", None):
+            return f"Coder ({model})"
+        if self.groq and client is getattr(self.groq, "client", None):
+            return f"Groq ({model})"
+        if self.ollama and client is getattr(self.ollama, "openai_client", None):
+            return f"Ollama Local ({model})"
+        return f"Brain ({model})"
+
+    def _fallback_brain_chain(self, primary_client: Any, primary_model: str) -> List[Tuple[Any, str]]:
+        chain: List[Tuple[Any, str]] = [(primary_client, primary_model)]
+        candidates = []
+        if self.groq and getattr(self.groq, "client", None):
+            candidates.append((self.groq.client, self.groq.model))
+        if self.mimo and getattr(self.mimo, "client", None):
+            candidates.append((self.mimo.client, self.mimo.model))
+        if self.ollama:
+            oc = self.ollama.openai_client
+            if oc:
+                candidates.append((oc, self.ollama.llm_model))
+        for c, m in candidates:
+            if c is not primary_client or m != primary_model:
+                chain.append((c, m))
+        return chain
+
     async def run(self, goal: str) -> Dict[str, Any]:
         brain_client, brain_model = self._select_brain()
         if not brain_client:
-            return {"success": False, "error": "no tool-calling brain online (MiMo, Groq, and Ollama all offline)."}
-        
-        if self.mimo and brain_client is getattr(self.mimo, "client", None):
-            brain_label = "MiMo v2.5-pro"
-        elif self.groq and brain_client is getattr(self.groq, "client", None):
-            brain_label = "Groq Llama"
-        elif self.ollama and brain_client is getattr(self.ollama, "openai_client", None):
-            brain_label = f"Ollama Local ({brain_model})"
-        else:
-            brain_label = f"Brain ({brain_model})"
+            return {"success": False, "error": "no tool-calling brain online (Qwen/Groq, NVIDIA/MiMo, and Ollama all offline)."}
+
+        brain_label = self._brain_label_for(brain_client, brain_model)
+        ui_mode = _is_ui_or_design_goal(goal)
 
         wired = []
         if self.retina: wired.append("vision")
@@ -1413,6 +1469,7 @@ class AgentHarness:
         self.console.print(Panel(
             f"[bold white]GOAL[/bold white]\n{goal}\n\n"
             f"[dim]brain[/dim]        {brain_label} ({brain_model})\n"
+            f"[dim]design_skill[/dim] {'Unslop AI + 1% Top Designer' if ui_mode else 'Standard Engineering'}\n"
             f"[dim]apex_tools[/dim]   {wired_str}\n"
             f"[dim]project_root[/dim] {self.project_root}\n"
             f"[dim]snapshot_dir[/dim] {self.snapshot_dir}\n"
@@ -1421,46 +1478,69 @@ class AgentHarness:
             border_style="gold1",
         ))
 
+        sys_prompt = SYSTEM_PROMPT + (CREATIVE_DESIGN_DIRECTIVE if ui_mode else "")
         messages: List[Dict[str, Any]] = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": sys_prompt},
             {"role": "user", "content": goal},
         ]
 
         loop = safe_running_loop()
         finished_summary: Optional[str] = None
+        fallback_chain = self._fallback_brain_chain(brain_client, brain_model)
+        brain_idx = 0
 
         for step in range(1, self.max_steps + 1):
-            try:
-                resp = await loop.run_in_executor(
-                    None,
-                    lambda: brain_client.chat.completions.create(
-                        model=brain_model,
-                        messages=messages,
-                        tools=TOOL_SCHEMAS,
-                        tool_choice="auto",
-                        max_tokens=2048,
-                        temperature=0.2,
-                    ),
-                )
-            except TypeError:
-                # Some OpenAI-compatible providers don't accept both args; retry minimal.
+            resp = None
+            last_err = None
+            while brain_idx < len(fallback_chain):
+                active_client, active_model = fallback_chain[brain_idx]
                 try:
                     resp = await loop.run_in_executor(
                         None,
-                        lambda: brain_client.chat.completions.create(
-                            model=brain_model,
+                        lambda ac=active_client, am=active_model: ac.chat.completions.create(
+                            model=am,
                             messages=messages,
                             tools=TOOL_SCHEMAS,
                             tool_choice="auto",
-                            temperature=0.4,
+                            max_tokens=2048,
+                            temperature=0.25 if ui_mode else 0.2,
                         ),
                     )
+                    brain_client, brain_model = active_client, active_model
+                    brain_label = self._brain_label_for(brain_client, brain_model)
+                    break
+                except TypeError:
+                    try:
+                        resp = await loop.run_in_executor(
+                            None,
+                            lambda ac=active_client, am=active_model: ac.chat.completions.create(
+                                model=am,
+                                messages=messages,
+                                tools=TOOL_SCHEMAS,
+                                tool_choice="auto",
+                                temperature=0.4,
+                            ),
+                        )
+                        brain_client, brain_model = active_client, active_model
+                        brain_label = self._brain_label_for(brain_client, brain_model)
+                        break
+                    except Exception as e:
+                        last_err = e
                 except Exception as e:
-                    self.console.print(f"[red]Brain call failed at step {step}: {e}[/red]")
-                    return {"success": False, "error": str(e), "steps": step}
-            except Exception as e:
-                self.console.print(f"[red]Brain call failed at step {step}: {e}[/red]")
-                return {"success": False, "error": str(e), "steps": step}
+                    last_err = e
+
+                err_txt = str(last_err or "").lower()
+                if any(tok in err_txt for tok in ("401", "invalid_api_key", "404", "model_not_found", "429", "rate_limit", "timeout")) and brain_idx + 1 < len(fallback_chain):
+                    brain_idx += 1
+                    next_lbl = self._brain_label_for(*fallback_chain[brain_idx])
+                    self.console.print(f"[yellow]⚠ Brain failover → {next_lbl}[/yellow]")
+                    continue
+                self.console.print(f"[red]Brain call failed at step {step}: {last_err}[/red]")
+                return {"success": False, "error": str(last_err), "steps": step}
+
+            if resp is None:
+                self.console.print(f"[red]Brain call failed at step {step}: {last_err}[/red]")
+                return {"success": False, "error": str(last_err or "all brains failed"), "steps": step}
 
             choices = getattr(resp, "choices", None) or []
             if not choices:

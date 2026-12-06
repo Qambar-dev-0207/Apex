@@ -301,26 +301,40 @@ class LearningManager:
                 desc_match = re.search(r"description:\s*(.*)", content)
                 
                 if name_match and desc_match:
-                    name = name_match.group(1).strip()
-                    description = desc_match.group(1).strip()
-                    
+                    name = name_match.group(1).strip().strip('"').strip("'")
+                    description = desc_match.group(1).strip().strip('"').strip("'")
+
                     plan = ExecutionPlan(
                         task_plan=[TaskStep(id=1, action=f"Activate Skill: {name}", description=description)],
                         tools_required=[],
                         requires_clarification=False,
                         summary=f"Skill '{name}' activated from markdown."
                     )
-                    
+
                     skill = Skill(
                         name=name,
                         description=description,
-                        query_pattern=name,
-                        plan_template=plan
+                        query_pattern=f"{name} {description[:120]}",
+                        plan_template=plan,
+                        tier="Ultimate" if name.lower() == "unslop" else "Common",
+                        usage_count=20 if name.lower() == "unslop" else 1,
                     )
-                    
-                    if not self.skill_manager.find_matching_skill(name, threshold=0.01):
-                        self.skill_manager.add_skill(skill)
-                        print(f"[Skills] Loaded markdown skill: {name}")
+
+                    meta = {
+                        "name": skill.name,
+                        "description": skill.description,
+                        "plan_template": skill.plan_template.model_dump_json(),
+                        "tier": skill.tier,
+                        "usage_count": skill.usage_count,
+                        "ultimate_name": skill.ultimate_name or "",
+                        "evolution_history": json.dumps(skill.evolution_history),
+                    }
+                    self.skill_manager.collection.upsert(
+                        ids=[skill.name],
+                        documents=[skill.query_pattern],
+                        metadatas=[meta],
+                    )
+                    print(f"[Skills] Loaded markdown skill: {name}")
             except Exception as e:
                 print(f"[Skills] Error loading {skill_path}: {e}")
 
