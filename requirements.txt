@@ -18,6 +18,7 @@ orjson
 
 # ── Terminal UI ──────────────────────────────────────────────────────────
 rich
+textual>=0.80.0
 pyfiglet
 prompt_toolkit
 tqdm

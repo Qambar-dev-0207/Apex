@@ -3062,7 +3062,31 @@ async def _handle_slash_inner(engine, cmd_line: str, skills_dir: str) -> Optiona
     return True
 
 
-async def main():
+def parse_cli_flags(argv: Optional[list[str]] = None):
+    import argparse
+
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--tui", action="store_true", help="Launch Armory HUD TUI")
+    parser.add_argument("--no-anim", action="store_true", help="Reduced motion mode")
+    parser.add_argument("--ascii", action="store_true", help="Pure ASCII fallback rendering")
+    parser.add_argument("--sim", action="store_true", help="Run TUI against offline simulator")
+    args, _ = parser.parse_known_args(argv)
+    return args
+
+
+async def main(argv: Optional[list[str]] = None):
+    flags = parse_cli_flags(argv)
+    if flags.tui:
+        if flags.sim:
+            from src.ui.app import run_tui
+
+            await run_tui(simulator=True, no_anim=flags.no_anim, ascii_mode=flags.ascii)
+        else:
+            from src.ui.adapters.engine_adapter import run_live_tui
+
+            await run_live_tui(no_anim=flags.no_anim, ascii_mode=flags.ascii)
+        return
+
     engine = APEXEngine()
     console = engine.console
     await boot_sequence(console)
