@@ -1,0 +1,53 @@
+{
+  "name": "apex_wordmark",
+  "width": 24,
+  "height": 8,
+  "frames": [
+    {
+      "duration_ms": 900,
+      "grid": [
+        " CCCC  CCCC  CCCCC C   C",
+        "C    C C   C C     C   C",
+        "C    C C   C C      C C ",
+        "CCCCCC CCCC  CCCC    C  ",
+        "C    C C     C      C C ",
+        "C    C C     C     C   C",
+        "C    C C     CCCCC C   C",
+        "                        "
+      ]
+    },
+    {
+      "duration_ms": 220,
+      "grid": [
+        " WWWW  OOOO  CCCCC C   C",
+        "C    C O   O C     C   C",
+        "C    C O   O C      C C ",
+        "CCCCCC OOOO  CCCC    C  ",
+        "C    C C     C      C C ",
+        "C    C C     C     C   C",
+        "C    C C     CCCCC C   C",
+        "                        "
+      ]
+    },
+    {
+      "duration_ms": 900,
+      "grid": [
+        " CCCC  CCCC  OOOOO O   O",
+        "C    C C   C O     O   O",
+        "C    C C   C O      O O ",
+        "CCCCCC CCCC  OOOO    O  ",
+        "C    C C     C      C C ",
+        "C    C C     C     C   C",
+        "C    C C     CCCCC C   C",
+        "                        "
+      ]
+    }
+  ],
+  "ascii": "APEX",
+  "glyphs_5x7": {
+    "A": [" CCC ", "C   C", "C   C", "CCCCC", "C   C", "C   C", "C   C"],
+    "P": ["CCCC ", "C   C", "C   C", "CCCC ", "C    ", "C    ", "C    "],
+    "E": ["CCCCC", "C    ", "C    ", "CCCC ", "C    ", "C    ", "CCCCC"],
+    "X": ["C   C", "C   C", " C C ", "  C  ", " C C ", "C   C", "C   C"]
+  }
+}

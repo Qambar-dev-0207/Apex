@@ -1,0 +1,112 @@
+{
+  "name": "swarm_avatars",
+  "size": [8, 8],
+  "avatars": {
+    "researcher": {
+      "ascii": "[RSH]",
+      "frames": [
+        {
+          "duration_ms": 450,
+          "grid": [
+            "  CCCC  ",
+            " C####C ",
+            " C#CC#C ",
+            " C####C ",
+            "  C==C  ",
+            " C#W##C ",
+            " C#WW#C ",
+            "  C  C  "
+          ]
+        },
+        {
+          "duration_ms": 450,
+          "grid": [
+            "  CWWC  ",
+            " C####C ",
+            " C#WW#C ",
+            " C####C ",
+            "  C==C  ",
+            " C#W#WC ",
+            " C#CC#C ",
+            "  C  C  "
+          ]
+        }
+      ]
+    },
+    "file": {
+      "ascii": "[FIL]",
+      "frames": [
+        {
+          "duration_ms": 480,
+          "grid": [
+            "  OOOO  ",
+            " O####O ",
+            " O#OO#O ",
+            " O####O ",
+            " ..==.. ",
+            " .WWWW. ",
+            " .====. ",
+            "  .  .  "
+          ]
+        },
+        {
+          "duration_ms": 480,
+          "grid": [
+            "  OUUO  ",
+            " O####O ",
+            " O#UU#O ",
+            " O####O ",
+            " ..==.. ",
+            " .GGGG. ",
+            " .====. ",
+            "  .  .  "
+          ]
+        }
+      ]
+    },
+    "coder": {
+      "ascii": "[COD]",
+      "frames": [
+        {
+          "duration_ms": 380,
+          "grid": [
+            "  GGGG  ",
+            " G####G ",
+            " G#GG#G ",
+            " G####G ",
+            "  B==B  ",
+            " B#GC#B ",
+            " B####B ",
+            "  B  B  "
+          ]
+        },
+        {
+          "duration_ms": 380,
+          "grid": [
+            "  GWWG  ",
+            " G####G ",
+            " G#CG#G ",
+            " G####G ",
+            "  B==B  ",
+            " B#CG#B ",
+            " B####B ",
+            "  B  B  "
+          ]
+        },
+        {
+          "duration_ms": 380,
+          "grid": [
+            "  GGGG  ",
+            " G####G ",
+            " G####G ",
+            " G####G ",
+            "  B==B  ",
+            " B#GG#B ",
+            " B####B ",
+            "  B  B  "
+          ]
+        }
+      ]
+    }
+  }
+}

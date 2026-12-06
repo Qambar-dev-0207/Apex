@@ -1,0 +1,110 @@
+{
+  "name": "hud_icons",
+  "size": [8, 8],
+  "icons": {
+    "brain": {
+      "ascii": "[B]",
+      "grid": [
+        "  CCCC  ",
+        " C#CC#C ",
+        "C#CCCC#C",
+        "C#C##C#C",
+        "C#CMMC#C",
+        " C#CC#C ",
+        "  C==C  ",
+        "   CC   "
+      ]
+    },
+    "memory": {
+      "ascii": "[M]",
+      "grid": [
+        " GGGGG  ",
+        "G#C#C#G ",
+        "GGGGGGG ",
+        "G#W#W#G ",
+        "GGGGGGG ",
+        "G#C#C#G ",
+        " GGGGG  ",
+        "        "
+      ]
+    },
+    "shield": {
+      "ascii": "[S]",
+      "grid": [
+        " CCCCCC ",
+        "CBBBBBBC",
+        "CBWBBWBC",
+        "CBBWWBBC",
+        "CBBBBBBC",
+        " CBBBBC ",
+        "  CBBC  ",
+        "   CC   "
+      ]
+    },
+    "network": {
+      "ascii": "[N]",
+      "grid": [
+        "   CC   ",
+        "  C  C  ",
+        " C CC C ",
+        "C C  C C",
+        "   OO   ",
+        "  OOOO  ",
+        "        ",
+        "        "
+      ]
+    },
+    "wrench": {
+      "ascii": "[W]",
+      "grid": [
+        "  SS  S ",
+        " SSSS S ",
+        "  SSSS  ",
+        "   SS   ",
+        "  SS    ",
+        " SS     ",
+        "SS      ",
+        "S       "
+      ]
+    },
+    "dna": {
+      "ascii": "[D]",
+      "grid": [
+        " M    C ",
+        " MC==CM ",
+        "  M  C  ",
+        "   MC   ",
+        "  C  M  ",
+        " CM==MC ",
+        " C    M ",
+        "        "
+      ]
+    },
+    "coin": {
+      "ascii": "[$]",
+      "grid": [
+        "  OOOO  ",
+        " OUUUUO ",
+        "OUOWWOUO",
+        "OUWOOOUO",
+        "OUOOOWUO",
+        "OUOWWOUO",
+        " OUUUUO ",
+        "  OOOO  "
+      ]
+    },
+    "mcp": {
+      "ascii": "[P]",
+      "grid": [
+        "  C  C  ",
+        "  C  C  ",
+        " GGGGGGG",
+        " G#####G",
+        "  G###G ",
+        "   GGG  ",
+        "    C   ",
+        "    C   "
+      ]
+    }
+  }
+}
