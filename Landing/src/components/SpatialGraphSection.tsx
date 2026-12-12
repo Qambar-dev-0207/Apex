@@ -79,13 +79,13 @@ const MEMORY_NODES: GraphNodeData[] = [
   // Cluster B: ChromaDB Latent Vectors (Violet / Indigo)
   {
     id: "vec-01",
-    name: "ChromaDB::D1536",
+    name: "ChromaDB::MiniLM384",
     category: "Vector Retrieval",
-    layer: "L6 Semantic Memory",
-    cluster: "Latent Space D=1536",
+    layer: "Semantic Memory",
+    cluster: "Local Vector Store D=384",
     latency: "14.2 ms",
-    status: "RETRIEVED",
-    description: "High-dimensional embedding store with HNSW index indexing project documentation and memory.",
+    status: "INDEXED",
+    description: "Persistent vector store using local all-MiniLM-L6-v2 (384-d) ONNX embeddings for project-isolated retrieval.",
     coordinates: [3.4, 1.6, -1.2],
     color: 0xa855f7,
   },
@@ -93,11 +93,11 @@ const MEMORY_NODES: GraphNodeData[] = [
     id: "vec-02",
     name: "CosineSim::NearestK",
     category: "Vector Retrieval",
-    layer: "L6 Semantic Memory",
-    cluster: "Latent Space D=1536",
+    layer: "Semantic Memory",
+    cluster: "Local Vector Store D=384",
     latency: "8.60 ms",
     status: "RECALLED",
-    description: "Cosine similarity ranker achieving Recall@3 = 1.0 and MRR = 1.0 across canonical queries.",
+    description: "Cosine similarity ranker achieving Recall@3 = 1.0 and MRR = 1.0 on the n=5 internal paraphrase eval set.",
     coordinates: [2.6, 2.7, 0.4],
     color: 0xa855f7,
   },
@@ -105,11 +105,11 @@ const MEMORY_NODES: GraphNodeData[] = [
     id: "vec-03",
     name: "Vector::ContextInjector",
     category: "Vector Retrieval",
-    layer: "L6 Semantic Memory",
-    cluster: "Latent Space D=1536",
+    layer: "Semantic Memory",
+    cluster: "Local Vector Store D=384",
     latency: "4.15 ms",
     status: "PRIMED",
-    description: "Dynamic context window packer injecting top semantic chunks into prompt prefix.",
+    description: "Context window packer injecting top project-scoped semantic chunks into the planner prompt prefix.",
     coordinates: [4.2, 0.5, 0.2],
     color: 0xa855f7,
   },
@@ -1049,13 +1049,13 @@ export default function SpatialGraphSection() {
     (beaconCore as any).userData = {
       nodeData: {
         id: "apex-operating-point",
-        name: "APEX // Sovereign Operating Point",
-        category: "Pareto Frontier",
-        layer: "All 24 Layers Unified",
+        name: "APEX // Reference Operating Point",
+        category: "Efficiency Surface",
+        layer: "Illustrative Unified View",
         cluster: "Efficiency Manifold",
-        latency: "0.003 ms Reflex Skip",
-        status: "OPTIMAL",
-        description: "Optimal trade-off locus: Sub-10µs routing, 12.4x AST token compression, and 100% verification pass rate.",
+        latency: "0.003 ms regex pre-filter",
+        status: "ILLUSTRATIVE",
+        description: "Illustrative trade-off view: sub-10µs regex pre-filter, 5%–12% AST token footprint, and guarded file execution.",
         coordinates: [0.8, 1.4, 0.4],
         color: 0xff4a16,
       },
@@ -1082,74 +1082,32 @@ export default function SpatialGraphSection() {
     <section
       id="topology"
       ref={containerRef}
-      className="relative w-full bg-[#050607] text-[#F5F3EF] py-16 sm:py-20 lg:py-28 overflow-hidden border-t border-[rgba(255,255,255,0.06)] select-none"
-      aria-label="3D Spatial Topology and Knowledge Graphs"
+      className="w-full bg-[#0A0B0D] text-[#EEF0F5] border-b border-[rgba(238,240,245,0.09)]"
+      aria-label="3D Spatial Topology and Swarm Execution Graph"
     >
-      <div className="max-w-[1600px] mx-auto px-6 sm:px-10 lg:px-16">
+      <div className="max-w-[1360px] mx-auto border-x border-[rgba(238,240,245,0.09)]">
         {/* Section Header */}
-        <div className="max-w-[900px] mb-8 lg:mb-12">
-          {/* Eyebrow */}
-          <div className="flex items-center gap-3 mb-4">
-            <motion.span
-              initial={shouldReduceMotion ? { width: 24 } : { width: 0 }}
-              whileInView={{ width: 24 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5, ease: MOTION_EASE.enter }}
-              className="h-px bg-[#FF4A16] block"
-              aria-hidden="true"
-            />
-            <motion.div
-              initial={shouldReduceMotion ? { opacity: 1, x: 0 } : { opacity: 0, x: -8 }}
-              whileInView={{ opacity: 1, x: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5, delay: 0.1, ease: MOTION_EASE.enter }}
-              className="font-code text-[10px] sm:text-[11px] tracking-[0.28em] text-[#737575] uppercase font-medium flex items-center gap-2"
-            >
-              <span>3D SPATIAL TOPOLOGY</span>
-              <span className="text-[#FF4A16]/70">·</span>
-              <span className="text-[#FF4A16]">WEBGL HARDWARE PIPELINE</span>
-            </motion.div>
+        <div className="p-6 sm:p-8 lg:p-10 border-b border-[rgba(238,240,245,0.09)] flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="max-w-[680px]">
+            <div className="font-code text-[12px] text-[#848D9C] mb-2">
+              <span className="text-[#FF5A26]">07</span> · Illustrative 3D topology &amp; swarm graph
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-medium text-[#EEF0F5] tracking-[-0.02em] mb-2">
+              Explore memory clusters and swarm DAG execution in 3D
+            </h2>
+            <p className="text-[14px] text-[#A8B0BE] leading-[1.6]">
+              Interactive WebGL topology showing illustrative memory neighborhoods, the 5-tier Task DAG swarm execution graph, and a conceptual latency-quality surface. Drag to orbit or click any node to inspect.
+            </p>
           </div>
-
-          {/* Headline */}
-          <h2 className="font-editorial text-4xl sm:text-6xl lg:text-7xl leading-[1.04] tracking-[-0.02em] text-[#F5F3EF] mb-5 flex flex-col">
-            <span className="overflow-mask block relative py-0.5">
-              <motion.span
-                initial={shouldReduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: "110%" }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.75, ease: MOTION_EASE.enter }}
-                className="block font-normal"
-              >
-                Intelligence has geometry.
-              </motion.span>
-            </span>
-            <span className="overflow-mask block relative py-0.5">
-              <motion.span
-                initial={shouldReduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: "110%" }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.85, delay: 0.1, ease: MOTION_EASE.enter }}
-                className="block font-editorial italic font-normal text-[#E9D0AD]"
-              >
-                Explore it in 3D.
-              </motion.span>
-            </span>
-          </h2>
-
-          <motion.p
-            initial={shouldReduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.6, delay: 0.2, ease: MOTION_EASE.enter }}
-            className="text-[#B2B0AD] text-base sm:text-lg font-normal leading-relaxed max-w-[700px]"
-          >
-            Direct your cursor to rotate and explore APEX&apos;s latent memory manifolds, autonomous multi-agent task DAGs, and Pareto latency frontiers in interactive 3D Euclidean space.
-          </motion.p>
+          <span className="font-code text-[12px] px-2.5 py-1 rounded bg-[#171A20] border border-[rgba(238,240,245,0.12)] text-[#A8B0BE] self-start lg:self-end shrink-0">
+            Illustrative model · Three.js WebGL
+          </span>
         </div>
 
+        <div className="p-6 sm:p-8 lg:p-10">
+
         {/* 3D Graph Switcher Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-6 pb-4 border-b border-[rgba(255,255,255,0.08)]">
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-6 pb-4 border-b border-[rgba(238,240,245,0.09)]">
           {/* Switcher Buttons */}
           <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="3D Graph Selection">
             <button
@@ -1157,14 +1115,14 @@ export default function SpatialGraphSection() {
               aria-selected={activeMode === "memory"}
               type="button"
               onClick={() => setActiveMode("memory")}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-code transition-all cursor-pointer focus-visible:outline-[#FF4A16] ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-[13px] font-code transition-colors duration-150 cursor-pointer border ${
                 activeMode === "memory"
-                  ? "bg-[#FF4A16] text-white shadow-[0_0_16px_rgba(255,74,22,0.4)] font-semibold"
-                  : "bg-[#111315] text-[#8C9295] hover:text-[#F5F3EF] hover:bg-[#16191c]"
+                  ? "bg-[#EEF0F5] text-[#0A0B0D] border-[#EEF0F5] font-medium"
+                  : "bg-[#101216] text-[#A8B0BE] border-[rgba(238,240,245,0.09)] hover:text-[#EEF0F5] hover:bg-[#171A20]"
               }`}
             >
-              <Database size={13} />
-              <span>01 // LATENT MEMORY CLUSTERS</span>
+              <Database size={14} strokeWidth={1.5} aria-hidden="true" />
+              <span>01 Latent memory clusters</span>
             </button>
 
             <button
@@ -1172,14 +1130,14 @@ export default function SpatialGraphSection() {
               aria-selected={activeMode === "dag"}
               type="button"
               onClick={() => setActiveMode("dag")}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-code transition-all cursor-pointer focus-visible:outline-[#FF4A16] ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-[13px] font-code transition-colors duration-150 cursor-pointer border ${
                 activeMode === "dag"
-                  ? "bg-[#FF4A16] text-white shadow-[0_0_16px_rgba(255,74,22,0.4)] font-semibold"
-                  : "bg-[#111315] text-[#8C9295] hover:text-[#F5F3EF] hover:bg-[#16191c]"
+                  ? "bg-[#EEF0F5] text-[#0A0B0D] border-[#EEF0F5] font-medium"
+                  : "bg-[#101216] text-[#A8B0BE] border-[rgba(238,240,245,0.09)] hover:text-[#EEF0F5] hover:bg-[#171A20]"
               }`}
             >
-              <Workflow size={13} />
-              <span>02 // TASK EXECUTION DAG</span>
+              <Workflow size={14} strokeWidth={1.5} aria-hidden="true" />
+              <span>02 Task execution DAG &amp; swarm</span>
             </button>
 
             <button
@@ -1187,58 +1145,61 @@ export default function SpatialGraphSection() {
               aria-selected={activeMode === "pareto"}
               type="button"
               onClick={() => setActiveMode("pareto")}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-code transition-all cursor-pointer focus-visible:outline-[#FF4A16] ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-[13px] font-code transition-colors duration-150 cursor-pointer border ${
                 activeMode === "pareto"
-                  ? "bg-[#FF4A16] text-white shadow-[0_0_16px_rgba(255,74,22,0.4)] font-semibold"
-                  : "bg-[#111315] text-[#8C9295] hover:text-[#F5F3EF] hover:bg-[#16191c]"
+                  ? "bg-[#EEF0F5] text-[#0A0B0D] border-[#EEF0F5] font-medium"
+                  : "bg-[#101216] text-[#A8B0BE] border-[rgba(238,240,245,0.09)] hover:text-[#EEF0F5] hover:bg-[#171A20]"
               }`}
             >
-              <Activity size={13} />
-              <span>03 // PARETO METRIC MANIFOLD</span>
+              <Activity size={14} strokeWidth={1.5} aria-hidden="true" />
+              <span>03 Efficiency surface</span>
             </button>
           </div>
 
           {/* Viewport Control Badges */}
-          <div className="flex items-center gap-2 font-code text-[11px] text-[#8C9295]">
+          <div className="flex items-center gap-2 font-code text-[12px] text-[#848D9C]">
             <button
               type="button"
               onClick={() => setIsAutoRotate(!isAutoRotate)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded border text-[11px] transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[12px] transition-colors duration-150 cursor-pointer ${
                 isAutoRotate
-                  ? "border-[#FF4A16]/50 text-[#FF4A16] bg-[#FF4A16]/10"
-                  : "border-[rgba(255,255,255,0.1)] text-[#737575] hover:text-[#F5F3EF]"
+                  ? "border-[#FF5A26]/60 text-[#FF6E40] bg-[#171A20]"
+                  : "border-[rgba(238,240,245,0.12)] text-[#848D9C] hover:text-[#EEF0F5]"
               }`}
               title="Toggle Auto-Orbit"
             >
-              <RotateCw size={12} className={isAutoRotate ? "animate-spin" : ""} style={{ animationDuration: "6s" }} />
-              <span className="hidden sm:inline">ORBIT</span>
+              <RotateCw size={13} strokeWidth={1.5} aria-hidden="true" />
+              <span className="hidden sm:inline">Orbit</span>
             </button>
 
             <button
               type="button"
               onClick={() => handleZoom(-1.5)}
-              className="p-1.5 rounded border border-[rgba(255,255,255,0.1)] hover:text-[#F5F3EF] hover:border-[rgba(255,255,255,0.25)] transition-all cursor-pointer"
+              className="p-1.5 rounded-md border border-[rgba(238,240,245,0.12)] hover:text-[#EEF0F5] hover:border-[rgba(238,240,245,0.24)] transition-colors duration-150 cursor-pointer"
               title="Zoom In"
+              aria-label="Zoom In"
             >
-              <ZoomIn size={12} />
+              <ZoomIn size={14} strokeWidth={1.5} />
             </button>
 
             <button
               type="button"
               onClick={() => handleZoom(1.5)}
-              className="p-1.5 rounded border border-[rgba(255,255,255,0.1)] hover:text-[#F5F3EF] hover:border-[rgba(255,255,255,0.25)] transition-all cursor-pointer"
+              className="p-1.5 rounded-md border border-[rgba(238,240,245,0.12)] hover:text-[#EEF0F5] hover:border-[rgba(238,240,245,0.24)] transition-colors duration-150 cursor-pointer"
               title="Zoom Out"
+              aria-label="Zoom Out"
             >
-              <ZoomOut size={12} />
+              <ZoomOut size={14} strokeWidth={1.5} />
             </button>
 
             <button
               type="button"
               onClick={handleResetCamera}
-              className="p-1.5 rounded border border-[rgba(255,255,255,0.1)] hover:text-[#F5F3EF] hover:border-[rgba(255,255,255,0.25)] transition-all cursor-pointer"
+              className="p-1.5 rounded-md border border-[rgba(238,240,245,0.12)] hover:text-[#EEF0F5] hover:border-[rgba(238,240,245,0.24)] transition-colors duration-150 cursor-pointer"
               title="Reset View"
+              aria-label="Reset View"
             >
-              <Maximize2 size={12} />
+              <Maximize2 size={14} strokeWidth={1.5} />
             </button>
           </div>
         </div>
@@ -1246,16 +1207,15 @@ export default function SpatialGraphSection() {
         {/* Main 3D Viewport & Inspection Stage */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           {/* Left/Center: 3D Interactive WebGL Canvas Container */}
-          <div className="lg:col-span-8 bg-[#07090b] border border-white/[0.12] rounded-[26px] relative overflow-hidden h-[540px] sm:h-[640px] lg:h-[700px] flex flex-col justify-between shadow-[0_30px_100px_rgba(0,0,0,0.62)] ring-1 ring-white/[0.025]">
-            <div className="absolute inset-0 pointer-events-none" style={{ background: "radial-gradient(ellipse at 50% 48%, rgba(255,74,22,.11), transparent 38%), radial-gradient(ellipse at 78% 22%, rgba(56,189,248,.08), transparent 34%), linear-gradient(180deg, #0b1015 0%, #07090b 100%)" }} />
+          <div className="lg:col-span-8 bg-[#0D0F12] border border-[rgba(238,240,245,0.1)] rounded-2xl relative overflow-hidden h-[500px] sm:h-[600px] lg:h-[660px] flex flex-col justify-between">
             {/* Top Bar HUD */}
-            <div className="relative z-10 p-4 sm:p-5 flex items-center justify-between border-b border-white/[0.08] bg-[#090c10]/75 backdrop-blur-xl font-code text-xs">
+            <div className="relative z-10 p-4 sm:p-5 flex items-center justify-between border-b border-[rgba(238,240,245,0.09)] bg-[#101216] font-code text-xs">
               <div className="flex items-center gap-3">
-                <span className="w-2 h-2 rounded-full bg-[#FF7A45] shadow-[0_0_14px_#FF4A16] animate-pulse" />
-                <span className="text-[#F5F3EF] font-semibold tracking-wider uppercase text-[11px]">
-                  {activeMode === "memory" && "TOPOLOGY // LATENT SEMANTIC CLUSTERS (D=1536)"}
-                  {activeMode === "dag" && "TOPOLOGY // DIRECTED ACYCLIC GRAPH (5 TIERS)"}
-                  {activeMode === "pareto" && "TOPOLOGY // 3D HYPERBOLIC EFFICIENCY FRONTIER"}
+                <span className="w-2 h-2 rounded-full bg-[#FF5A26]" aria-hidden="true" />
+                <span className="font-code text-[12px] tracking-wide text-[#EEF0F5] font-medium">
+                  {activeMode === "memory" && "Illustrative topology · Latent semantic clusters (D=384 local ONNX)"}
+                  {activeMode === "dag" && "Illustrative topology · Directed acyclic graph (5 tiers)"}
+                  {activeMode === "pareto" && "Illustrative topology · 3D efficiency surface"}
                 </span>
               </div>
 
@@ -1278,9 +1238,12 @@ export default function SpatialGraphSection() {
               aria-label="3D Interactive Graph Canvas. Drag with mouse to orbit."
             >
               {!webglSupported && (
-                <div className="absolute inset-0 flex items-center justify-center p-6 text-center bg-[#08090A]">
-                  <p className="font-code text-xs text-[#737575]">
-                    WebGL is disabled or unsupported on this display device.
+                <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#0A0B0D] gap-3">
+                  <p className="font-code text-[13px] text-[#EEF0F5]">
+                    WebGL 3D view unavailable on this device
+                  </p>
+                  <p className="text-[13px] text-[#848D9C] max-w-[380px]">
+                    Inspect the node properties in the adjacent panel or switch tabs above to browse the illustrative memory, DAG, and efficiency nodes.
                   </p>
                 </div>
               )}
@@ -1351,19 +1314,17 @@ export default function SpatialGraphSection() {
             </div>
           </div>
 
-          {/* Right: Glassmorphic Node Telemetry & Attribute Inspector */}
-          <div className="lg:col-span-4 flex flex-col justify-between bg-[linear-gradient(155deg,#11171b_0%,#090b0e_55%,#10100f_100%)] border border-white/[0.12] rounded-[26px] p-6 sm:p-8 relative overflow-hidden min-h-[500px] shadow-[0_24px_80px_rgba(0,0,0,.35)]">
-            <div className="absolute inset-0 architectural-grid opacity-15 pointer-events-none" />
-
+          {/* Right: Node Telemetry & Attribute Inspector */}
+          <div className="lg:col-span-4 flex flex-col justify-between bg-[#101216] border border-[rgba(238,240,245,0.1)] rounded-2xl p-6 sm:p-8 relative overflow-hidden min-h-[500px]">
             <div>
               {/* Header */}
-              <div className="flex items-center justify-between pb-3.5 border-b border-[rgba(255,255,255,0.08)] mb-6">
-                <span className="font-code text-[11px] tracking-wider text-[#FF4A16] uppercase font-semibold flex items-center gap-2">
-                  <Sparkles size={12} />
-                  <span>NODE INSPECTION ENGINE</span>
+              <div className="flex items-center justify-between pb-3.5 border-b border-[rgba(238,240,245,0.08)] mb-6">
+                <span className="font-code text-[12px] text-[#FF6E40] font-medium flex items-center gap-2">
+                  <Sparkles size={14} strokeWidth={1.5} aria-hidden="true" />
+                  <span>Node inspector</span>
                 </span>
-                <span className="font-code text-[10px] text-[#737575] uppercase">
-                  ACTIVE SELECTION
+                <span className="font-code text-[12px] text-[#848D9C]">
+                  Illustrative spec
                 </span>
               </div>
 
@@ -1406,14 +1367,14 @@ export default function SpatialGraphSection() {
                       <span className="text-[#E9D0AD] font-semibold">{selectedNode.cluster}</span>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-[#111315] border border-[rgba(255,255,255,0.06)] flex items-center justify-between text-xs font-code">
-                      <span className="text-[#737575]">MEASURED LATENCY</span>
-                      <span className="text-[#FF4A16] font-bold">{selectedNode.latency}</span>
+                    <div className="p-3 rounded-xl bg-[#0A0B0D] border border-[rgba(238,240,245,0.08)] flex items-center justify-between text-xs font-code">
+                      <span className="text-[#848D9C]">Reference latency</span>
+                      <span className="text-[#FF6E40] font-medium">{selectedNode.latency}</span>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-[#111315] border border-[rgba(255,255,255,0.06)] flex items-center justify-between text-xs font-code">
-                      <span className="text-[#737575]">COORDINATE VECTOR</span>
-                      <span className="text-[#B2B0AD]">
+                    <div className="p-3 rounded-xl bg-[#0A0B0D] border border-[rgba(238,240,245,0.08)] flex items-center justify-between text-xs font-code">
+                      <span className="text-[#848D9C]">Illustrative vector</span>
+                      <span className="text-[#A8B0BE]">
                         [{selectedNode.coordinates.map((c) => c.toFixed(1)).join(", ")}]
                       </span>
                     </div>
@@ -1427,9 +1388,9 @@ export default function SpatialGraphSection() {
             </div>
 
             {/* Quick Filter Node List for Quick Switching */}
-            <div className="pt-4 border-t border-[rgba(255,255,255,0.08)]">
-              <span className="block font-code text-[10px] text-[#737575] uppercase tracking-wider mb-2.5">
-                QUICK JUMP TO KEY TOPOLOGY NODES:
+            <div className="pt-4 border-t border-[rgba(238,240,245,0.08)]">
+              <span className="block font-code text-[12px] text-[#848D9C] mb-2.5">
+                Quick jump to sample nodes
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {(activeMode === "memory" ? MEMORY_NODES : DAG_NODES).slice(0, 4).map((node) => (
@@ -1437,18 +1398,19 @@ export default function SpatialGraphSection() {
                     key={node.id}
                     type="button"
                     onClick={() => setSelectedNode(node)}
-                    className={`px-2.5 py-1 rounded text-[10px] font-code transition-all cursor-pointer ${
+                    className={`px-2.5 py-1 rounded text-[12px] font-code transition-colors cursor-pointer ${
                       selectedNode?.id === node.id
-                        ? "bg-[#FF4A16] text-white"
-                        : "bg-[#111315] text-[#8C9295] hover:text-[#F5F3EF]"
+                        ? "bg-[#EEF0F5] text-[#0A0B0D] font-medium"
+                        : "bg-[#171A20] text-[#A8B0BE] hover:text-[#EEF0F5]"
                     }`}
                   >
-                    {node.name.split("::")[0] || node.name.split("//")[0]}
+                    {node.name.split("::")[1] || node.name.split("//")[0]}
                   </button>
                 ))}
               </div>
             </div>
           </div>
+        </div>
         </div>
       </div>
     </section>

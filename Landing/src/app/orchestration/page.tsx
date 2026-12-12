@@ -4,29 +4,23 @@ import OrchestrationSection from "../../components/OrchestrationSection";
 import Footer from "../../components/Footer";
 
 export const metadata: Metadata = {
-  title: "Orchestration Engine | APEX — Sovereign Agentic AI OS",
+  title: "Orchestration Pipeline | APEX Agent Framework",
   description:
-    "Complexity, brought into order. A goal becomes a sequence of dependent tasks, coordinated toward a shared result with deterministic DAG dispatch.",
+    "Five deterministic dispatch stages connecting pre-LLM filtering, DAG planning, model routing, and rollback verification.",
   openGraph: {
-    title: "Orchestration Engine | APEX — Sovereign Agentic AI OS",
+    title: "Orchestration Pipeline | APEX Agent Framework",
     description:
-      "A goal becomes a sequence of dependent tasks, coordinated toward a shared result.",
-    images: ["/apex-orchestration-bg.jpg"],
+      "From natural-language prompt to dependency-ordered Task DAG execution and verified file rollback.",
   },
 };
 
 export default function OrchestrationPage() {
   return (
-    <div className="min-h-screen bg-[#050607] text-[#F5F3EF] font-sans selection:bg-[#FF4A16] selection:text-[#050607] flex flex-col justify-between">
-      {/* Persistent Navigation */}
+    <div className="min-h-screen bg-[#0A0B0D] text-[#EEF0F5] font-sans selection:bg-[#FF5A26] selection:text-[#0A0B0D] flex flex-col justify-between">
       <Navbar />
-
-      {/* Main Orchestration Showcase */}
-      <main className="w-full flex-1 flex flex-col justify-center pt-20">
+      <main className="w-full flex-1">
         <OrchestrationSection />
       </main>
-
-      {/* Architectural Footer */}
       <Footer />
     </div>
   );

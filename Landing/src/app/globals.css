@@ -1,49 +1,46 @@
 @import "tailwindcss";
 
 @theme {
-  --color-bg-obsidian: #050607;
-  --color-bg-primary: #08090A;
-  --color-surface-secondary: #111315;
-  --color-text-primary: #F5F3EF;
-  --color-text-secondary: #B2B0AD;
-  --color-text-muted: #737575;
-  --color-border-fine: rgba(255, 255, 255, 0.18);
-  --color-border-subtle: rgba(255, 255, 255, 0.08);
-  --color-border-hover: rgba(255, 255, 255, 0.3);
-  --color-warm-light: #E9D0AD;
-  --color-accent-orange: #FF4A16;
-  --color-accent-hover: #E03E0E;
+  --color-bg-base: #0A0B0D;
+  --color-bg-surface: #101216;
+  --color-bg-raised: #171A20;
+  --color-text-primary: #EEF0F5;
+  --color-text-secondary: #A8B0BE;
+  --color-text-muted: #848D9C;
+  --color-hairline: rgba(238, 240, 245, 0.09);
+  --color-hairline-strong: rgba(238, 240, 245, 0.2);
+  --color-accent: #FF5A26;
+  --color-accent-hover: #FF6E40;
+  --color-positive: #4CC38A;
+  --color-negative: #F06469;
+  --color-warning: #E5A93C;
   --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-serif: 'Instrument Serif', Georgia, serif;
   --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 @layer base {
   :root {
-    --bg-obsidian: #050607;
-    --bg-primary: #08090A;
-    --surface-secondary: #111315;
-    --text-primary: #F5F3EF;
-    --text-secondary: #B2B0AD;
-    --text-muted: #737575;
-    --border-fine: rgba(255, 255, 255, 0.18);
-    --border-subtle: rgba(255, 255, 255, 0.08);
-    --border-hover: rgba(255, 255, 255, 0.3);
-    --warm-light: #E9D0AD;
-    --accent: #FF4A16;
-    --accent-hover: #E03E0E;
-    --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
-    --ease-standard: cubic-bezier(0.22, 0.61, 0.36, 1);
-    --ease-interface: cubic-bezier(0.4, 0, 0.2, 1);
+    --bg-base: #0A0B0D;
+    --bg-surface: #101216;
+    --bg-raised: #171A20;
+    --text-primary: #EEF0F5;
+    --text-secondary: #A8B0BE;
+    --text-muted: #848D9C;
+    --hairline: rgba(238, 240, 245, 0.09);
+    --hairline-strong: rgba(238, 240, 245, 0.2);
+    --accent: #FF5A26;
+    --accent-hover: #FF6E40;
+    --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   html {
     scroll-behavior: smooth;
   }
 
-  html, body {
-    background-color: #08090A;
-    color: #F5F3EF;
+  html,
+  body {
+    background-color: #0A0B0D;
+    color: #EEF0F5;
     font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     overflow-x: hidden;
     min-height: 100vh;
@@ -56,83 +53,59 @@
   }
 }
 
-/* ─── Minimal Custom Scrollbar ─── */
+/* Scrollbar */
 ::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #08090A;
+  background: #0A0B0D;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.18);
-  border-radius: 2px;
+  background: rgba(238, 240, 245, 0.16);
+  border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.35);
-}
-
-/* ─── Utility Font Classes ─── */
-.font-editorial {
-  font-family: 'Instrument Serif', Georgia, serif;
+  background: rgba(238, 240, 245, 0.28);
 }
 
 .font-code {
-  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-family: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
-/* ─── Focus States for Accessibility ─── */
-a:focus-visible, button:focus-visible {
-  outline: 1px solid #FF4A16;
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* AA+ Accessible Focus Ring */
+a:focus-visible,
+button:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #FF6E40;
   outline-offset: 2px;
 }
 
-/* ─── Editorial Link Underline Animation ─── */
-.link-underline {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-.link-underline::after {
-  content: '';
-  position: absolute;
-  bottom: -2px;
-  left: 0;
-  width: 100%;
-  height: 1px;
-  background-color: currentColor;
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 240ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-.link-underline:hover::after,
-.link-underline:focus-visible::after {
-  transform: scaleX(1);
+/* Structural Hairline Grid Surface */
+.grid-hairline-bg {
+  background-size: 48px 48px;
+  background-image:
+    linear-gradient(to right, rgba(238, 240, 245, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(238, 240, 245, 0.03) 1px, transparent 1px);
 }
 
-/* ─── Masked Text Wrapper ─── */
-.overflow-mask {
-  overflow: hidden;
-  padding-bottom: 0.12em;
-  margin-bottom: -0.12em;
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
-/* ─── Architectural Grid Background ─── */
-.architectural-grid {
-  background-size: 60px 60px;
-  background-image: 
-    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-}
-
-/* ─── Subtle Spatial Vignette ─── */
-.spatial-vignette {
-  background: radial-gradient(circle at 65% 50%, rgba(17, 19, 21, 0.6) 0%, rgba(8, 9, 10, 0.95) 70%, #050607 100%);
-}
-
-/* ─── Prefers Reduced Motion ─── */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

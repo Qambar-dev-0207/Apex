@@ -6,41 +6,44 @@ const inter = Inter({
   subsets: ["latin"],
   variable: "--font-inter",
   display: "swap",
-  weight: ["300", "400", "500", "600", "700"],
+  weight: ["400", "500", "600"],
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-jetbrains",
   display: "swap",
-  weight: ["400", "500", "600"],
+  weight: ["400", "500"],
 });
 
 export const metadata: Metadata = {
-  title: "APEX — Sovereign Agentic AI OS",
+  metadataBase: new URL("https://apex-livid-six.vercel.app"),
+  title: "APEX — Local-first Python agent framework with snapshot rollback",
   description:
-    "An operating system for autonomous intelligence. From intent to coordinated execution, APEX connects planning, memory, and action in one intelligent system.",
+    "A local-first Python orchestration framework that compiles goals into dependency-ordered Task DAGs, runs multi-file edits inside guarded sandboxes, and restores clean state from SHA-256 snapshots on failure.",
   keywords: [
-    "APEX",
-    "Agentic AI OS",
-    "Sovereign Intelligence",
-    "Autonomous Operating System",
-    "24-Layer Orchestration",
-    "Task DAGs",
-    "Hybrid Memory",
+    "APEX agent framework",
+    "Python agent orchestration",
+    "Task DAG",
+    "AgentHarness rollback",
+    "CodeCompass AST",
+    "local-first AI agent",
+    "Ollama agent framework",
   ],
-  authors: [{ name: "APEX Core" }],
+  authors: [{ name: "Qambar", url: "https://github.com/Qambar-dev-0207" }],
   openGraph: {
-    title: "APEX — Sovereign Agentic AI OS",
+    title: "APEX — Local-first Python agent framework with snapshot rollback",
     description:
-      "An operating system for autonomous intelligence. 24-Layer Orchestration, Task DAGs, Hybrid Memory.",
+      "Compile engineering goals into Task DAGs, edit files atomically, and roll back failed mutations from pre-write snapshots.",
     type: "website",
-    url: "https://github.com/Qambar-dev-0207/Apex",
+    url: "https://apex-livid-six.vercel.app",
+    siteName: "APEX Agent Framework",
   },
   twitter: {
     card: "summary_large_image",
-    title: "APEX — Sovereign Agentic AI OS",
-    description: "An operating system for autonomous intelligence.",
+    title: "APEX — Local-first Python agent framework",
+    description:
+      "Task DAG orchestration, guarded file edits, and automatic snapshot rollback in Python.",
   },
 };
 
@@ -51,15 +54,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable} dark scroll-smooth`}>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital,wght@0,400;1,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
-          rel="stylesheet"
-        />
-      </head>
-      <body className="bg-[#08090A] text-[#F3F4F2] antialiased selection:bg-[#FF3700] selection:text-[#050607] min-h-screen overflow-x-hidden font-sans">
+      <body className="bg-[#0A0B0D] text-[#EEF0F5] antialiased selection:bg-[#FF5A26] selection:text-[#0A0B0D] min-h-screen overflow-x-hidden font-sans">
         {children}
       </body>
     </html>

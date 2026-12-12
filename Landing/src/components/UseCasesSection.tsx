@@ -1,167 +1,60 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
-import { MOTION_EASE } from "../lib/motion";
-
-interface CapabilityBlock {
-  num: string;
-  title: string;
-  copy: string;
-  context: string;
-}
-
-const CAPABILITY_BLOCKS: CapabilityBlock[] = [
+const USE_CASES = [
   {
     num: "01",
-    title: "Build",
-    copy: "Move from a complex engineering objective to a structured, coordinated sequence of work.",
-    context: "Architecture specifications, AST symbol parsing, test-driven validation.",
+    title: "Guarded codebase refactoring",
+    command: "/harness refactor auth middleware and fix failing tests",
+    copy: "Inspects AST signatures with CodeCompass, applies atomic multi_edit changes, runs pytest, and rolls back modified files from snapshots if assertions fail.",
   },
   {
     num: "02",
-    title: "Research",
-    copy: "Bring models, research workflows, and relevant context into a more coherent working process.",
-    context: "arXiv literature synthesis, structured extraction, persistent vector collections.",
+    title: "Local-first research synthesis",
+    command: "/forge digest",
+    copy: "Indexes repository docs and ingested papers into project-isolated ChromaDB collections using local 384-d ONNX embeddings.",
   },
   {
     num: "03",
-    title: "Orchestrate",
-    copy: "Coordinate specialized agents and tools across tasks that benefit from structured execution.",
-    context: "Parallel TaskGroup concurrency, Socratic verification, automated rollback gates.",
+    title: "Air-gapped Ollama automation",
+    command: "APEX_SOVEREIGN=1 python main.py --tui",
+    copy: "Switches DAG planning, AgentHarness coding, and local embeddings to Ollama (qwen2.5-coder + nomic-embed-text) when sensitive code cannot leave the machine.",
   },
 ];
 
 export default function UseCasesSection() {
-  const shouldReduceMotion = useReducedMotion();
-
   return (
     <section
       id="applications"
-      className="relative w-full bg-[#08090A] text-[#F5F3EF] py-20 sm:py-28 lg:py-32 overflow-hidden border-t border-[rgba(255,255,255,0.06)] select-none"
-      aria-label="What APEX is Built For"
+      className="w-full bg-[#0A0B0D] border-b border-[rgba(238,240,245,0.09)]"
+      aria-label="Primary Use Cases"
     >
-      <div className="max-w-[1600px] mx-auto px-6 sm:px-10 lg:px-16">
-        {/* Section Header */}
-        <div className="max-w-[840px] mb-12 lg:mb-16">
-          {/* Eyebrow with horizontal line draw */}
-          <div className="flex items-center gap-3 mb-4">
-            <motion.span
-              initial={shouldReduceMotion ? { width: 24 } : { width: 0 }}
-              whileInView={{ width: 24 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5, ease: MOTION_EASE.enter }}
-              className="h-px bg-[#FF4A16] block"
-              aria-hidden="true"
-            />
-            <motion.div
-              initial={shouldReduceMotion ? { opacity: 1, x: 0 } : { opacity: 0, x: -8 }}
-              whileInView={{ opacity: 1, x: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5, delay: 0.1, ease: MOTION_EASE.enter }}
-              className="font-code text-[10px] sm:text-[11px] tracking-[0.28em] text-[#737575] uppercase font-medium"
-            >
-              SYSTEM CAPABILITIES
-            </motion.div>
+      <div className="max-w-[1360px] mx-auto border-x border-[rgba(238,240,245,0.09)]">
+        <div className="p-6 sm:p-8 lg:p-10 border-b border-[rgba(238,240,245,0.09)] flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="max-w-[660px]">
+            <div className="font-code text-[12px] text-[#848D9C] mb-2">
+              <span className="text-[#FF5A26]">11</span> · Workflows
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-medium text-[#EEF0F5] tracking-[-0.02em]">
+              Built for terminal engineering workflows
+            </h2>
           </div>
-
-          {/* Masked Line Reveal Headline */}
-          <h2 className="font-editorial text-4xl sm:text-6xl lg:text-7xl leading-[1.04] tracking-[-0.02em] text-[#F5F3EF] mb-5 flex flex-col">
-            <span className="overflow-mask block relative py-0.5">
-              <motion.span
-                initial={
-                  shouldReduceMotion
-                    ? { opacity: 1, y: 0 }
-                    : { opacity: 0, y: "110%", filter: "blur(3px)" }
-                }
-                whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.75, ease: MOTION_EASE.enter }}
-                className="block font-normal"
-              >
-                What APEX is
-              </motion.span>
-            </span>
-            <span className="overflow-mask block relative py-0.5">
-              <motion.span
-                initial={
-                  shouldReduceMotion
-                    ? { opacity: 1, y: 0 }
-                    : { opacity: 0, y: "110%", filter: "blur(3px)" }
-                }
-                whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.85, delay: 0.1, ease: MOTION_EASE.enter }}
-                className="block font-editorial italic font-normal text-[#E9D0AD]"
-              >
-                built for.
-              </motion.span>
-            </span>
-          </h2>
-
-          <motion.p
-            initial={shouldReduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.6, delay: 0.2, ease: MOTION_EASE.enter }}
-            className="text-[#B2B0AD] text-base sm:text-lg font-normal leading-relaxed max-w-[620px]"
-          >
-            Designed for engineering workflows where probabilistic text outputs are insufficient and verified execution is required.
-          </motion.p>
+          <p className="text-[14px] text-[#A8B0BE] max-w-[440px]">
+            Practical entrypoints inside the Rich REPL and Textual Armory HUD.
+          </p>
         </div>
 
-        {/* Three Editorial Rows with Animated Hairline Dividers & Sequential Entrance */}
-        <div className="border-t border-[rgba(255,255,255,0.08)]">
-          {CAPABILITY_BLOCKS.map((block, idx) => (
-            <motion.div
-              key={block.num}
-              tabIndex={0}
-              className="py-12 sm:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start group border-b border-[rgba(255,255,255,0.08)] hover:border-[#FF4A16]/40 focus:border-[#FF4A16]/60 focus:outline-none transition-colors duration-400 relative"
-            >
-              {/* Subtle accent hairline marker on left */}
-              <div className="absolute left-0 top-0 bottom-0 w-0.5 bg-transparent group-hover:bg-[#FF4A16] group-focus:bg-[#FF4A16] transition-colors duration-300" />
-
-              {/* Large Typographic Marker - Sequenced Reveal 1 */}
-              <motion.div
-                initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, x: -12 }}
-                whileInView={{ opacity: 1, x: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.6, delay: idx * 0.1, ease: MOTION_EASE.enter }}
-                className="lg:col-span-2 flex items-center gap-4 pl-3"
-              >
-                <span className="font-editorial text-5xl sm:text-7xl text-[#737575] group-hover:text-[#FF4A16] group-focus:text-[#FF4A16] transition-colors duration-300">
-                  {block.num}
-                </span>
-              </motion.div>
-
-              {/* Title & Statement - Sequenced Reveal 2 */}
-              <motion.div
-                initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 12 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.65, delay: idx * 0.1 + 0.08, ease: MOTION_EASE.enter }}
-                className="lg:col-span-6"
-              >
-                <h3 className="font-editorial text-3xl sm:text-5xl text-[#F5F3EF] mb-3 group-hover:text-[#FFF] transition-colors">
-                  {block.title}
-                </h3>
-                <p className="text-[#B2B0AD] text-base sm:text-xl font-normal leading-relaxed max-w-[560px]">
-                  {block.copy}
-                </p>
-              </motion.div>
-
-              {/* Context / Application Details - Sequenced Reveal 3 */}
-              <motion.div
-                initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 12 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.65, delay: idx * 0.1 + 0.16, ease: MOTION_EASE.enter }}
-                className="lg:col-span-4 lg:text-right pt-2"
-              >
-                <span className="font-code text-xs text-[#E9D0AD]/80 leading-relaxed block group-hover:text-[#E9D0AD] transition-colors">
-                  {block.context}
-                </span>
-              </motion.div>
-            </motion.div>
+        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[rgba(238,240,245,0.09)]">
+          {USE_CASES.map((item) => (
+            <div key={item.num} className="p-6 sm:p-8 bg-[#0A0B0D] flex flex-col justify-between gap-5">
+              <div>
+                <div className="font-code text-[12px] text-[#FF5A26] mb-3">{item.num}</div>
+                <h3 className="text-[17px] font-medium text-[#EEF0F5] mb-2">{item.title}</h3>
+                <p className="text-[14px] text-[#A8B0BE] leading-[1.6]">{item.copy}</p>
+              </div>
+              <pre className="font-code text-[12px] text-[#EEF0F5] bg-[#101216] border border-[rgba(238,240,245,0.09)] rounded-lg px-3 py-2.5 whitespace-pre-wrap break-words">
+                <code>{item.command}</code>
+              </pre>
+            </div>
           ))}
         </div>
       </div>

@@ -4,29 +4,23 @@ import ManifestoSection from "../../components/ManifestoSection";
 import Footer from "../../components/Footer";
 
 export const metadata: Metadata = {
-  title: "A Different Kind of System | APEX — Sovereign Agentic AI OS",
+  title: "Design Principles | APEX Agent Framework",
   description:
-    "A prompt is only the beginning. The real work begins after understanding the intent — planning the steps, coordinating execution, validating results, and carrying useful context forward.",
+    "Why APEX probes assumptions, compiles tasks into a DAG, and snapshots workspace files before the first write.",
   openGraph: {
-    title: "A Different Kind of System | APEX — Sovereign Agentic AI OS",
+    title: "Design Principles | APEX Agent Framework",
     description:
-      "A prompt is only the beginning. The real work begins after understanding the intent.",
-    images: ["/apex-manifesto-bg.jpg"],
+      "Probe before mutating, compile tasks into an acyclic DAG, and restore snapshots on failure.",
   },
 };
 
 export default function ManifestoPage() {
   return (
-    <div className="min-h-screen bg-[#050607] text-[#F5F3EF] font-sans selection:bg-[#FF4A16] selection:text-[#050607] flex flex-col justify-between">
-      {/* Persistent Navigation */}
+    <div className="min-h-screen bg-[#0A0B0D] text-[#EEF0F5] font-sans selection:bg-[#FF5A26] selection:text-[#0A0B0D] flex flex-col justify-between">
       <Navbar />
-
-      {/* Main Showcase */}
-      <main className="w-full flex-1 flex flex-col justify-center pt-20">
+      <main className="w-full flex-1">
         <ManifestoSection />
       </main>
-
-      {/* Architectural Footer */}
       <Footer />
     </div>
   );

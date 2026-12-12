@@ -2,103 +2,71 @@
 
 import { ArrowUpRight } from "lucide-react";
 
+const FOOTER_LINKS = [
+  { label: "Architecture", href: "#architecture" },
+  { label: "Orchestration", href: "#orchestration" },
+  { label: "Topology", href: "#topology" },
+  { label: "Recovery", href: "#evolution" },
+  { label: "Benchmarks", href: "#evals" },
+  { label: "Quickstart", href: "#quickstart" },
+];
+
 export default function Footer() {
-  const scrollTo = (id: string, e: React.MouseEvent) => {
+  const scrollTo = (href: string, e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!href.startsWith("#")) return;
     e.preventDefault();
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth" });
-    }
+    document.getElementById(href.slice(1))?.scrollIntoView({ behavior: "smooth" });
   };
 
   return (
-    <footer
-      className="w-full bg-[#050607] border-t border-[rgba(255,255,255,0.08)] py-6 sm:py-7 px-6 sm:px-10 lg:px-16 text-[#B2B0AD] select-none"
-      aria-label="APEX Footer"
-    >
-      <div className="max-w-[1600px] mx-auto flex flex-col md:flex-row items-center justify-between gap-5 sm:gap-6">
-        {/* Left: <APEX> Wordmark with Warm Orange Brackets + SOVEREIGN AGENTIC AI OS */}
-        <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+    <footer className="w-full bg-[#0A0B0D] border-t border-[rgba(238,240,245,0.09)] text-[#A8B0BE]" aria-label="Footer">
+      <div className="max-w-[1360px] mx-auto border-x border-[rgba(238,240,245,0.09)] px-4 sm:px-6 lg:px-8 py-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+        <div className="flex flex-wrap items-center gap-3">
           <a
-            href="#"
-            onClick={(e) => {
-              e.preventDefault();
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            }}
-            className="flex items-center group cursor-pointer"
-            aria-label="APEX - Return to top"
+            href="#hero"
+            onClick={(e) => scrollTo("#hero", e)}
+            className="text-[15px] font-semibold text-[#EEF0F5] hover:text-white transition-colors duration-150"
           >
-            <span className="font-code font-bold text-base sm:text-lg text-[#FF4A16] transition-transform duration-200 group-hover:-translate-x-0.5">
-              &lt;
-            </span>
-            <span className="font-sans font-bold text-sm sm:text-base tracking-[0.22em] text-[#F5F3EF] uppercase mx-1">
-              APEX
-            </span>
-            <span className="font-code font-bold text-base sm:text-lg text-[#FF4A16] transition-transform duration-200 group-hover:translate-x-0.5">
-              &gt;
-            </span>
+            APEX
           </a>
-
-          <span className="font-code text-[10px] sm:text-[11px] tracking-[0.26em] text-[#8C9295] uppercase font-normal">
-            SOVEREIGN AGENTIC AI OS
+          <span className="text-[#848D9C]">·</span>
+          <span className="text-[13px] text-[#848D9C]">
+            Local-first Python agent framework by{" "}
+            <a
+              href="https://github.com/Qambar-dev-0207"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#A8B0BE] hover:text-[#EEF0F5] underline underline-offset-4 decoration-[rgba(238,240,245,0.2)]"
+            >
+              Qambar
+            </a>
           </span>
+          <span className="text-[#848D9C]">·</span>
+          <span className="font-code text-[12px] text-[#848D9C]">MIT License</span>
         </div>
 
-        {/* Right: Architecture | Orchestration | Memory | Research | GitHub ↗ */}
-        <nav aria-label="Footer Navigation">
-          <ul className="flex flex-wrap items-center justify-center md:justify-end gap-5 sm:gap-8 lg:gap-10 font-sans text-xs sm:text-[13px] tracking-wider text-[#A5AAAD]">
+        <nav aria-label="Footer navigation">
+          <ul className="flex flex-wrap items-center gap-5 sm:gap-6 text-[13px]">
+            {FOOTER_LINKS.map((link) => (
+              <li key={link.href}>
+                <a
+                  href={link.href}
+                  onClick={(e) => scrollTo(link.href, e)}
+                  className="text-[#A8B0BE] hover:text-[#EEF0F5] transition-colors duration-150"
+                >
+                  {link.label}
+                </a>
+              </li>
+            ))}
             <li>
               <a
-                href="#architecture"
-                onClick={(e) => scrollTo("architecture", e)}
-                className="link-underline hover:text-[#F5F3EF] transition-colors duration-200 py-1"
+                href="https://github.com/Qambar-dev-0207/Apex/blob/main/docs/EVALUATIONS.md"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[#A8B0BE] hover:text-[#EEF0F5] transition-colors duration-150"
               >
-                Architecture
-              </a>
-            </li>
-            <li>
-              <a
-                href="#orchestration"
-                onClick={(e) => scrollTo("orchestration", e)}
-                className="link-underline hover:text-[#F5F3EF] transition-colors duration-200 py-1"
-              >
-                Orchestration
-              </a>
-            </li>
-            <li>
-              <a
-                href="#memory"
-                onClick={(e) => scrollTo("memory", e)}
-                className="link-underline hover:text-[#F5F3EF] transition-colors duration-200 py-1"
-              >
-                Memory
-              </a>
-            </li>
-            <li>
-              <a
-                href="#topology"
-                onClick={(e) => scrollTo("topology", e)}
-                className="link-underline hover:text-[#F5F3EF] transition-colors duration-200 py-1"
-              >
-                3D Topology
-              </a>
-            </li>
-            <li>
-              <a
-                href="#research"
-                onClick={(e) => scrollTo("research", e)}
-                className="link-underline hover:text-[#F5F3EF] transition-colors duration-200 py-1"
-              >
-                Research
-              </a>
-            </li>
-            <li>
-              <a
-                href="#evals"
-                onClick={(e) => scrollTo("evals", e)}
-                className="link-underline hover:text-[#F5F3EF] transition-colors duration-200 py-1"
-              >
-                Benchmarks
+                <span>EVALUATIONS.md</span>
+                <ArrowUpRight size={13} strokeWidth={1.5} className="text-[#848D9C]" aria-hidden="true" />
               </a>
             </li>
             <li>
@@ -106,14 +74,10 @@ export default function Footer() {
                 href="https://github.com/Qambar-dev-0207/Apex"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group link-underline inline-flex items-center gap-1.5 text-[#F5F3EF] hover:text-[#FF4A16] transition-colors duration-200 py-1 font-medium"
+                className="inline-flex items-center gap-1 text-[#EEF0F5] hover:text-[#FF6E40] transition-colors duration-150 font-medium"
               >
                 <span>GitHub</span>
-                <ArrowUpRight
-                  size={13}
-                  className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                  aria-hidden="true"
-                />
+                <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
               </a>
             </li>
           </ul>
