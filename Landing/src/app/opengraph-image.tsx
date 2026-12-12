@@ -1,6 +1,5 @@
 import { ImageResponse } from "next/og";
 
-export const runtime = "edge";
 export const alt = "APEX — Local-first Python agent framework with snapshot rollback";
 export const size = {
   width: 1200,
