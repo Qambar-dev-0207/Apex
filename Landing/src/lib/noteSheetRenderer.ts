@@ -1,8 +1,28 @@
 import * as THREE from "three";
 import { EvidenceItem } from "./evidence";
+import { QrMatrixResult } from "./qrMatrix";
+import {
+  CONTACT_CREDIT,
+  CONTACT_LABEL,
+  CONTACT_MARK,
+  CONTACT_PHONE,
+  CONTACT_STAMP,
+  getContactRows,
+} from "./contact";
 
 export const NOTE_TEX_W = 1024;
 export const NOTE_TEX_H = 688;
+
+function configureCrispCanvasTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = 8;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
 
 function drawWrappedText(
   ctx: CanvasRenderingContext2D,
@@ -184,14 +204,216 @@ export function buildEvidenceSheetTexture(
     ctx.restore();
   }
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.anisotropy = 8;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
+  const texture = configureCrispCanvasTexture(canvas);
+  return { texture, canvas };
+}
 
+/**
+ * Renders Shot 08 Contact / Colophon Letterhead CanvasTexture (1024x688) from contact.ts + qrMatrix.ts.
+ * Includes APEX mark, CONTACT label, author credit, mono row labels (values live in crisp <a> <Html>),
+ * rotated ink rubber stamp, taped QR slip (with 4-module quiet zone), and Qambar flourish.
+ */
+export function buildContactSheetTexture(qr: QrMatrixResult): {
+  texture: THREE.CanvasTexture;
+  canvas: HTMLCanvasElement;
+} {
+  const canvas = document.createElement("canvas");
+  canvas.width = NOTE_TEX_W;
+  canvas.height = NOTE_TEX_H;
+  const ctx = canvas.getContext("2d")!;
+
+  // 1. Cream letterhead base + subtle archival grid
+  ctx.fillStyle = "#F4F1EA";
+  ctx.fillRect(0, 0, NOTE_TEX_W, NOTE_TEX_H);
+
+  ctx.strokeStyle = "#DEDAD0";
+  ctx.lineWidth = 1.5;
+  for (let ry = 174; ry <= 624; ry += 56) {
+    ctx.beginPath();
+    ctx.moveTo(56, ry);
+    ctx.lineTo(NOTE_TEX_W - 56, ry);
+    ctx.stroke();
+  }
+
+  // Outer double colophon border
+  ctx.strokeStyle = "#111111";
+  ctx.lineWidth = 5;
+  ctx.strokeRect(4, 4, NOTE_TEX_W - 8, NOTE_TEX_H - 8);
+  ctx.strokeStyle = "rgba(17, 17, 17, 0.22)";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(18, 18, NOTE_TEX_W - 36, NOTE_TEX_H - 36);
+
+  // 2. Top Letterhead Header (left: APEX mark + CONTACT; right: Rubber Stamp)
+  ctx.fillStyle = "#111111";
+  ctx.font = '800 56px "Archivo", system-ui, sans-serif';
+  ctx.textBaseline = "alphabetic";
+  ctx.fillText(CONTACT_MARK, 58, 92);
+
+  const markW = ctx.measureText(CONTACT_MARK).width;
+  ctx.fillStyle = "#111111";
+  ctx.fillRect(58 + markW + 20, 56, 126, 36);
+  ctx.fillStyle = "#F4F1EA";
+  ctx.font = '600 20px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.textBaseline = "middle";
+  ctx.fillText(CONTACT_LABEL, 58 + markW + 34, 75);
+
+  ctx.fillStyle = "#111111";
+  ctx.font = '500 26px Georgia, "Times New Roman", serif';
+  ctx.textBaseline = "alphabetic";
+  ctx.fillText(CONTACT_CREDIT, 58, 140);
+
+  // Bold colophon rule
+  ctx.strokeStyle = "#111111";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(58, 166);
+  ctx.lineTo(656, 166);
+  ctx.stroke();
+
+  // 3. Left/Center Rows: Mono labels aligned cleanly with <Html> interactive <a> rows
+  const rows = getContactRows(true);
+  const rowStartY = 232;
+  const rowStepY = 74;
+  rows.forEach((row, i) => {
+    const ry = rowStartY + i * rowStepY;
+    ctx.fillStyle = "#4A4E57";
+    ctx.font = '600 21px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(row.label, 58, ry);
+
+    // Subtle baseline underline beneath each contact row
+    ctx.strokeStyle = "rgba(17, 17, 17, 0.16)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(58, ry + 18);
+    ctx.lineTo(646, ry + 18);
+    ctx.stroke();
+  });
+
+  // Phone intentionally unrendered unless owner populates CONTACT_PHONE
+  if (CONTACT_PHONE) {
+    ctx.fillStyle = "#4A4E57";
+    ctx.font = '600 21px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.fillText("PHONE", 58, rowStartY + rows.length * rowStepY);
+  }
+
+  // 4. Rotated Rubber Stamp (Top Right)
+  ctx.save();
+  ctx.translate(822, 108);
+  ctx.rotate(-0.085);
+  ctx.fillStyle = "rgba(244, 241, 234, 0.96)";
+  ctx.fillRect(-158, -42, 316, 84);
+  ctx.strokeStyle = "#111111";
+  ctx.lineWidth = 3.5;
+  ctx.strokeRect(-158, -42, 316, 84);
+  ctx.strokeStyle = "rgba(17, 17, 17, 0.55)";
+  ctx.lineWidth = 1.25;
+  ctx.setLineDash([6, 3]);
+  ctx.strokeRect(-151, -35, 302, 70);
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = "#111111";
+  ctx.font = '700 17px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const stampParts = CONTACT_STAMP.split(" // ");
+  ctx.fillText(stampParts[0] ?? CONTACT_STAMP, 0, -11);
+  ctx.fillText(stampParts.slice(1).join(" // "), 0, 14);
+  ctx.restore();
+
+  // 5. Taped QR Slip (Bottom Right) — crisp black on cream, >= 4-module quiet zone
+  const slipX = 702;
+  const slipY = 236;
+  const slipW = 264;
+  const slipH = 312;
+
+  ctx.save();
+  // Hard ink offset shadow beneath taped slip
+  ctx.fillStyle = "rgba(17, 17, 17, 0.14)";
+  ctx.fillRect(slipX + 6, slipY + 6, slipW, slipH);
+
+  ctx.fillStyle = "#F4F1EA";
+  ctx.fillRect(slipX, slipY, slipW, slipH);
+  ctx.strokeStyle = "#111111";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(slipX, slipY, slipW, slipH);
+
+  // QR matrix centered with strict 4-module quiet zone
+  const modSize = 6; // (29 + 8) * 6 = 222px fits cleanly inside 264px slip
+  const quiet = 4 * modSize;
+  const qrBoxSize = qr.size * modSize + quiet * 2;
+  const qrOriginX = slipX + Math.round((slipW - qrBoxSize) / 2);
+  const qrOriginY = slipY + 18;
+
+  ctx.fillStyle = "#F4F1EA";
+  ctx.fillRect(qrOriginX, qrOriginY, qrBoxSize, qrBoxSize);
+  ctx.fillStyle = "#111111";
+  for (let r = 0; r < qr.size; r++) {
+    for (let c = 0; c < qr.size; c++) {
+      if (qr.modules[r * qr.size + c]) {
+        ctx.fillRect(
+          qrOriginX + quiet + c * modSize,
+          qrOriginY + quiet + r * modSize,
+          modSize,
+          modSize
+        );
+      }
+    }
+  }
+
+  ctx.fillStyle = "#111111";
+  ctx.font = '600 15px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.textAlign = "center";
+  ctx.fillText("SCAN SOURCE REPO", slipX + slipW / 2, slipY + qrBoxSize + 36);
+  ctx.fillStyle = "#4A4E57";
+  ctx.font = '500 12px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.fillText("Qambar-dev-0207/Apex", slipX + slipW / 2, slipY + qrBoxSize + 58);
+
+  // Translucent archival tape strips holding QR slip
+  ctx.fillStyle = "rgba(216, 208, 188, 0.72)";
+  ctx.strokeStyle = "rgba(17, 17, 17, 0.25)";
+  ctx.lineWidth = 1.5;
+  ctx.save();
+  ctx.translate(slipX + 26, slipY + 4);
+  ctx.rotate(-0.42);
+  ctx.fillRect(-34, -10, 68, 20);
+  ctx.strokeRect(-34, -10, 68, 20);
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(slipX + slipW - 22, slipY + slipH - 4);
+  ctx.rotate(-0.36);
+  ctx.fillRect(-34, -10, 68, 20);
+  ctx.strokeRect(-34, -10, 68, 20);
+  ctx.restore();
+  ctx.restore();
+
+  // 6. Signature baseline + handwritten Qambar flourish (TODO(pen-engine): live-draw when pen-all merges)
+  ctx.save();
+  ctx.strokeStyle = "rgba(17, 17, 17, 0.4)";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(58, 608);
+  ctx.lineTo(430, 608);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = "#111111";
+  ctx.font = 'italic 42px "Covered By Your Grace", Georgia, cursive';
+  ctx.fillText("Qambar", 64, 594);
+
+  // Ink pen flourish stroke under signature
+  ctx.strokeStyle = "#111111";
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(64, 603);
+  ctx.bezierCurveTo(165, 592, 265, 622, 368, 597);
+  ctx.stroke();
+  ctx.restore();
+
+  const texture = configureCrispCanvasTexture(canvas);
   return { texture, canvas };
 }
 

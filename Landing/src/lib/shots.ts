@@ -328,7 +328,7 @@ const RAW_SHOTS: RawShotDef[] = [
     stage: "right",
     navId: "get-started",
     navLabel: "Get started",
-    cameraMoveLabel: "ORBIT SETTLE — CREDITS",
+    cameraMoveLabel: "ORBIT TO LETTERHEAD — CREDITS",
     framingStart: {
       target: [0, 0.04, 0],
       yaw: 0,
@@ -342,8 +342,8 @@ const RAW_SHOTS: RawShotDef[] = [
     },
     framingEnd: {
       target: [0, 0.04, 0],
-      yaw: 0.2,
-      pitch: 0.68,
+      yaw: -0.05,
+      pitch: 1.34,
       roll: 0,
       fov: 36,
       fillFraction: 0.52,

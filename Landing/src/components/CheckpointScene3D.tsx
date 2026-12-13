@@ -20,6 +20,7 @@ import {
   createWobblyInkMaterial,
 } from "../lib/sketchMaterials";
 import EvidenceFanScene from "./EvidenceFanScene";
+import { EndCardSheetScene } from "./EndCardSheetScene";
 import HeroSheetSurface, { heroSheetRuntime } from "./HeroSheetSurface";
 
 const NODE_X = [-1.05, -0.52, 0.0, 0.52, 1.05] as const;
@@ -86,10 +87,12 @@ function rectsIntersect(a: ProjectedRect, b: DOMRect): boolean {
 function CheckpointStackWorld({
   debugMode,
   shot07Enabled,
+  shot08Enabled,
   onHeroReady,
 }: {
   debugMode: boolean;
   shot07Enabled: boolean;
+  shot08Enabled: boolean;
   onHeroReady?: () => void;
 }) {
   const { size } = useThree();
@@ -454,7 +457,8 @@ function CheckpointStackWorld({
           (1 - smooth) * 0.1 * Math.sin(smooth * Math.PI)
         );
       } else if (activeIndex >= 6) {
-        restoreSheetRef.current.visible = activeIndex === 7 ? localProgress > 0.65 : false;
+        restoreSheetRef.current.visible =
+          activeIndex === 7 && !shot08Enabled ? localProgress > 0.65 : false;
         restoreSheetRef.current.position.set(0, 0.03, 0);
         restoreSheetRef.current.rotation.set(0, 0, 0);
       } else {
@@ -464,7 +468,8 @@ function CheckpointStackWorld({
 
     if (stackGroupRef.current) {
       const hidePlaceholderForShot07 = shot07Enabled && activeIndex === 6;
-      stackGroupRef.current.visible = !hidePlaceholderForShot07;
+      const hidePlaceholderForShot08 = shot08Enabled && activeIndex === 7;
+      stackGroupRef.current.visible = !hidePlaceholderForShot07 && !hidePlaceholderForShot08;
       let fanT = 0;
       if (!shot07Enabled) {
         if (activeIndex === 6) fanT = easedProgress;
@@ -780,6 +785,9 @@ function CheckpointStackWorld({
         {/* Shot 07: Five Real Lab Notebook Evidence Sheets (behind ?sheets=07 flag) */}
         <EvidenceFanScene enabled={shot07Enabled} />
 
+        {/* Shot 08: End Card Contact / Colophon Letterhead Sheet (behind ?sheets=08 flag) */}
+        <EndCardSheetScene enabled={shot08Enabled} />
+
         {/* Peeling Snapshot Copy Sheet (Shot 03) */}
         <group ref={copySheetRef} visible={false}>
           <mesh geometry={sheetGeo} material={paperMat} />
@@ -956,6 +964,7 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
           <CheckpointStackWorld
             debugMode={debugMode}
             shot07Enabled={sheetFlags.shot07}
+            shot08Enabled={sheetFlags.shot08}
             onHeroReady={onHeroReady}
           />
         </Canvas>

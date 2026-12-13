@@ -1,7 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Check, Copy, ExternalLink } from "lucide-react";
+import {
+  CONTACT_CREDIT,
+  CONTACT_LABEL,
+  CONTACT_MARK,
+  CONTACT_STAMP,
+  getContactRows,
+} from "../lib/contact";
 import { EVIDENCE_ITEMS, EVIDENCE_META } from "../lib/evidence";
 import {
   REPO_URL,
@@ -32,6 +39,8 @@ const TERMINAL_TABS = [
   },
 ] as const;
 
+const emptySubscribe = () => () => {};
+
 export default function StoryboardShots({
   isStatic = false,
   hero3DActive = false,
@@ -47,6 +56,8 @@ export default function StoryboardShots({
   const [termTab, setTermTab] = useState(0);
   const [termCopied, setTermCopied] = useState(false);
   const [activeEvidenceIdx, setActiveEvidenceIdx] = useState(0);
+  const isClient = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const contactRows = useMemo(() => getContactRows(isClient), [isClient]);
 
   useEffect(() => {
     return subscribeShotSync(() => {
@@ -357,11 +368,45 @@ export default function StoryboardShots({
             </a>
           </div>
 
-          {/* Film Credits Footer (includes moved metadata from HUD) */}
-          <footer className="pt-3 border-t border-[rgba(17,17,17,0.2)] flex flex-wrap items-center justify-between gap-2 font-mono-label text-[11px] uppercase text-[#33373E]">
-            <span>DIRECTED & BUILT BY MOHAMMED QAMBAR SYED</span>
-            <span>LOCAL-FIRST PYTHON // 3.10+ // MIT</span>
-          </footer>
+          {/* Hidden Contact DOM Mirror (canvas hidden / screen readers; email populated at runtime) */}
+          <div className="sr-only" data-contact-mirror="true">
+            <p>{CONTACT_MARK} — {CONTACT_LABEL}</p>
+            <p>{CONTACT_CREDIT}</p>
+            <p>{CONTACT_STAMP}</p>
+            <ul>
+              {contactRows.map((row) => (
+                <li key={row.id}>
+                  <span>{row.label}: </span>
+                  <a href={row.href}>{row.displayValue}</a>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Static/Reduced-Motion Fallback Contact Sheet (only shown visibly when 3D canvas is disabled) */}
+          {isStatic && (
+            <footer className="pt-3 border-t border-[rgba(17,17,17,0.2)] space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono-label text-[11px] uppercase text-[#33373E]">
+                <span>{CONTACT_CREDIT}</span>
+                <span>{CONTACT_STAMP}</span>
+              </div>
+              <ul className="space-y-1 font-mono-label text-[11.5px]">
+                {contactRows.map((row) => (
+                  <li key={row.id} className="flex items-center gap-2">
+                    <span className="text-[#525760] w-20">{row.label}</span>
+                    <a
+                      href={row.href}
+                      target={row.external ? "_blank" : undefined}
+                      rel={row.external ? "noreferrer" : undefined}
+                      className="underline underline-offset-4 hover:text-[#B91C2E]"
+                    >
+                      {row.displayValue}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </footer>
+          )}
         </div>
       </ShotFrame>
     </div>
