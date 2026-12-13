@@ -4,6 +4,12 @@ import {
   lerpScalar,
 } from "./cameraFraming";
 import { EVIDENCE_ITEMS } from "./evidence";
+import {
+  REWIND_HEADLINE,
+  REWIND_MARGIN_NOTE,
+  REWIND_SUBLINE,
+  REVERT_LINES,
+} from "./rewind";
 
 export type ShotEaseName = "linear" | "outCubic" | "inOutCubic" | "outExpo";
 
@@ -275,10 +281,9 @@ const RAW_SHOTS: RawShotDef[] = [
     },
     ease: "inOutCubic",
     semantic: "restored",
-    headline: "Scroll backward to restore the last clean file.",
-    subline:
-      "Torn edits drop out of frame while shutil.copy2() brings SNAP 03 back to the desk.",
-    marginNote: "filesystem rollback only (no external API undo)",
+    headline: REWIND_HEADLINE,
+    subline: REWIND_SUBLINE,
+    marginNote: REWIND_MARGIN_NOTE,
     meta: "SHUTIL.COPY2 RESTORE // ROLLBACK GATE",
   },
   {
@@ -486,9 +491,4 @@ export const EVIDENCE_SHEETS = EVIDENCE_ITEMS.map((item) => ({
   caveat: item.detail,
 }));
 
-export const REVERT_LINES = [
-  "src/calc.py         [SyntaxError line 2 — VERIFY FAIL]",
-  "AgentHarness.done() [REJECTED — _last_verify_failed=True]",
-  "backups/harness_ts/ [RESTORING SNAPSHOT VIA shutil.copy2]",
-  "src/calc.py         [def add(a, b): return a + b — RESTORED]",
-] as const;
+export { REVERT_LINES };

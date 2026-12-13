@@ -21,6 +21,7 @@ import {
 } from "../lib/sketchMaterials";
 import EvidenceFanScene from "./EvidenceFanScene";
 import { EndCardSheetScene } from "./EndCardSheetScene";
+import { RewindSheetScene } from "./RewindSheetScene";
 import HeroSheetSurface, { heroSheetRuntime } from "./HeroSheetSurface";
 
 const NODE_X = [-1.05, -0.52, 0.0, 0.52, 1.05] as const;
@@ -86,11 +87,13 @@ function rectsIntersect(a: ProjectedRect, b: DOMRect): boolean {
 
 function CheckpointStackWorld({
   debugMode,
+  shot06Enabled,
   shot07Enabled,
   shot08Enabled,
   onHeroReady,
 }: {
   debugMode: boolean;
+  shot06Enabled: boolean;
   shot07Enabled: boolean;
   shot08Enabled: boolean;
   onHeroReady?: () => void;
@@ -230,8 +233,10 @@ function CheckpointStackWorld({
       drawCount = Math.round(clamp01(localProgress * 1.4) * 5);
     } else if (activeIndex === 1) {
       drawCount = 5 + Math.round(clamp01(localProgress * 1.35) * 5);
-    } else if (activeIndex >= 2 && activeIndex <= 5) {
+    } else if (activeIndex >= 2 && (activeIndex <= 4 || (activeIndex === 5 && !shot06Enabled))) {
       drawCount = 10;
+    } else if (activeIndex === 5 && shot06Enabled) {
+      drawCount = 0;
     } else {
       drawCount = 5;
     }
@@ -307,7 +312,8 @@ function CheckpointStackWorld({
 
     nodeGroupRefs.current.forEach((grp, idx) => {
       if (!grp) return;
-      const showNodes = activeIndex >= 1 && activeIndex <= 5;
+      const showNodes =
+        activeIndex >= 1 && (activeIndex <= 4 || (activeIndex === 5 && !shot06Enabled));
       if (!showNodes) {
         grp.visible = false;
         return;
@@ -416,7 +422,9 @@ function CheckpointStackWorld({
     }
 
     if (activeSheetGroupRef.current) {
-      if (activeIndex === 5) {
+      if (activeIndex === 5 && shot06Enabled) {
+        activeSheetGroupRef.current.visible = false;
+      } else if (activeIndex === 5) {
         const tearPhase = clamp01(localProgress / 0.44);
         const catchTilt = Math.sin(clamp01(tearPhase * 2.5) * Math.PI) * 0.09;
         const dropEase = tearPhase * tearPhase;
@@ -441,7 +449,9 @@ function CheckpointStackWorld({
     }
 
     if (restoreSheetRef.current) {
-      if (activeIndex === 5) {
+      if (activeIndex === 5 && shot06Enabled) {
+        restoreSheetRef.current.visible = false;
+      } else if (activeIndex === 5) {
         const riseT = clamp01((localProgress - 0.34) / 0.46);
         const smooth = 1 - Math.pow(1 - riseT, 3);
         const arcY = Math.sin(smooth * Math.PI) * 0.48;
@@ -467,9 +477,11 @@ function CheckpointStackWorld({
     }
 
     if (stackGroupRef.current) {
+      const hidePlaceholderForShot06 = shot06Enabled && activeIndex === 5;
       const hidePlaceholderForShot07 = shot07Enabled && activeIndex === 6;
       const hidePlaceholderForShot08 = shot08Enabled && activeIndex === 7;
-      stackGroupRef.current.visible = !hidePlaceholderForShot07 && !hidePlaceholderForShot08;
+      stackGroupRef.current.visible =
+        !hidePlaceholderForShot06 && !hidePlaceholderForShot07 && !hidePlaceholderForShot08;
       let fanT = 0;
       if (!shot07Enabled) {
         if (activeIndex === 6) fanT = easedProgress;
@@ -782,6 +794,9 @@ function CheckpointStackWorld({
           ))}
         </group>
 
+        {/* Shot 06: Progress-Driven Rewind & Checkpointed Recovery Scene (behind ?sheets=06 flag) */}
+        <RewindSheetScene enabled={shot06Enabled} />
+
         {/* Shot 07: Five Real Lab Notebook Evidence Sheets (behind ?sheets=07 flag) */}
         <EvidenceFanScene enabled={shot07Enabled} />
 
@@ -963,6 +978,7 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
           />
           <CheckpointStackWorld
             debugMode={debugMode}
+            shot06Enabled={sheetFlags.shot06}
             shot07Enabled={sheetFlags.shot07}
             shot08Enabled={sheetFlags.shot08}
             onHeroReady={onHeroReady}

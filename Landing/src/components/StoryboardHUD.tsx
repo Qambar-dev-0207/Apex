@@ -11,6 +11,8 @@ import {
   subscribeScroll,
 } from "../lib/scrollStore";
 import { penAudio } from "../lib/penAudio";
+import { REWIND_HUD_RESTORED, REWIND_HUD_RESTORING, getRewindBeat } from "../lib/rewind";
+import { getShotSyncState, subscribeShotSync } from "../lib/shotSyncStore";
 import { HandNoteText } from "./TypographicHelpers";
 
 interface StoryboardHUDProps {
@@ -93,6 +95,7 @@ export default function StoryboardHUD({
 }: StoryboardHUDProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [inLetterbox, setInLetterbox] = useState(false);
+  const [shot06Restored, setShot06Restored] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [soundOn, setSoundOn] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
@@ -146,6 +149,9 @@ export default function StoryboardHUD({
         }
         blRef.current.style.opacity = String(capOp);
       }
+      const nextRestored = shotIdx === 5 ? getRewindBeat(localProgress).restored : false;
+      setShot06Restored((prev) => (prev === nextRestored ? prev : nextRestored));
+
       const nextBurn = letterboxRatio > 0.25;
       if (nextBurn !== lastBurn) {
         lastBurn = nextBurn;
@@ -161,8 +167,14 @@ export default function StoryboardHUD({
       }
     });
 
+    const unsubSync = subscribeShotSync(() => {
+      const next = getShotSyncState().shot06Restored;
+      setShot06Restored((prev) => (prev === next ? prev : next));
+    });
+
     return () => {
       cancelAnimationFrame(rafId);
+      unsubSync();
       unsub();
     };
   }, []);
@@ -404,8 +416,13 @@ export default function StoryboardHUD({
               </span>
             )}
             {activeIndex === 5 && (
-              <span className={`font-mono-label text-[13px] leading-tight font-medium uppercase tracking-wide tabular-slashed whitespace-nowrap ${burnRed}`}>
-                &lt;&lt; RESTORING CKPT 03
+              <span
+                data-hud-rewind-status={shot06Restored ? "restored" : "restoring"}
+                className={`font-mono-label text-[13px] leading-tight font-medium uppercase tracking-wide tabular-slashed whitespace-nowrap ${
+                  shot06Restored ? burnText : burnRed
+                }`}
+              >
+                {shot06Restored ? REWIND_HUD_RESTORED : REWIND_HUD_RESTORING}
               </span>
             )}
           </div>

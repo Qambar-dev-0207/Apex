@@ -10,6 +10,7 @@ import {
   getContactRows,
 } from "../lib/contact";
 import { EVIDENCE_ITEMS, EVIDENCE_META } from "../lib/evidence";
+import { REWIND_SCOPE_LINE, getRewindBeat } from "../lib/rewind";
 import {
   REPO_URL,
   REVERT_LINES,
@@ -83,7 +84,7 @@ export default function StoryboardShots({
         if (s.activeIndex < 4) stage = 0;
         else if (s.activeIndex === 4) stage = 1;
         else if (s.activeIndex === 5) {
-          stage = Math.min(3, Math.floor(s.localProgress * 4));
+          stage = getRewindBeat(s.localProgress).rowIdx;
         } else {
           stage = 3;
         }
@@ -212,7 +213,7 @@ export default function StoryboardShots({
           </div>
 
           <p className="font-mono-label text-[10.5px] text-[#525760]">
-            Scope: restores tracked files via shutil.copy2(); external network/API calls are not snapshotted.
+            {REWIND_SCOPE_LINE}
           </p>
         </div>
       </ShotFrame>
