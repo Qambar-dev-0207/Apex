@@ -1,0 +1,333 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Check, Copy, ExternalLink } from "lucide-react";
+import {
+  EVIDENCE_SHEETS,
+  REPO_URL,
+  REVERT_LINES,
+  SHOTS,
+  getShotState,
+} from "../lib/shots";
+import { subscribeScroll } from "../lib/scrollStore";
+import ShotFrame from "./ShotFrame";
+
+const TERMINAL_TABS = [
+  {
+    id: "clone",
+    label: "Clone",
+    cmd: "git clone https://github.com/Qambar-dev-0207/Apex.git && cd Apex",
+  },
+  {
+    id: "install",
+    label: "Install",
+    cmd: "pip install -r requirements.txt",
+  },
+  {
+    id: "run",
+    label: "Run --tui",
+    cmd: "python main.py --tui\n# Or offline local Ollama:\nAPEX_SOVEREIGN=1 python main.py --tui",
+  },
+] as const;
+
+export default function StoryboardShots({
+  isStatic = false,
+  heroSlot,
+}: {
+  isStatic?: boolean;
+  heroSlot: React.ReactNode;
+}) {
+  const checkpointCounterRef = useRef<HTMLSpanElement>(null);
+  const revertContainerRef = useRef<HTMLDivElement>(null);
+
+  const [termTab, setTermTab] = useState(0);
+  const [termCopied, setTermCopied] = useState(false);
+
+  // Sync Shot 03 counter (01..04) and Shot 06 revert diff lines purely from scroll progress
+  useEffect(() => {
+    return subscribeScroll((progress) => {
+      const s = getShotState(progress);
+
+      if (checkpointCounterRef.current) {
+        let count = 1;
+        if (s.activeIndex < 2) count = 1;
+        else if (s.activeIndex === 2) count = Math.min(4, Math.max(1, Math.floor(s.localProgress * 4) + 1));
+        else count = 4;
+        checkpointCounterRef.current.textContent = `CHECKPOINT 0${count} / 04`;
+      }
+
+      if (revertContainerRef.current) {
+        let stage = 0;
+        if (s.activeIndex < 4) stage = 0;
+        else if (s.activeIndex === 4) stage = 1;
+        else if (s.activeIndex === 5) {
+          stage = Math.min(3, Math.floor(s.localProgress * 4));
+        } else {
+          stage = 3;
+        }
+        const rows = revertContainerRef.current.querySelectorAll<HTMLElement>("[data-revert-idx]");
+        rows.forEach((row) => {
+          const idx = Number(row.dataset.revertIdx ?? "0");
+          const active = idx === stage;
+          const passed = idx < stage;
+          row.dataset.state = active ? "active" : passed ? "passed" : "pending";
+        });
+      }
+    });
+  }, []);
+
+  const activeTab = TERMINAL_TABS[termTab] ?? TERMINAL_TABS[0];
+
+  const handleCopyTerminal = async () => {
+    try {
+      await navigator.clipboard.writeText(activeTab.cmd);
+      setTermCopied(true);
+      setTimeout(() => setTermCopied(false), 1800);
+    } catch {
+      setTermCopied(false);
+    }
+  };
+
+  return (
+    <div className="relative z-10 w-full">
+      {/* SHOT 01: COLD OPEN (100vh, Server-rendered LCP HTML headline + CTAs + install command) */}
+      <ShotFrame shot={SHOTS[0]} isFirst isStatic={isStatic}>
+        {heroSlot}
+      </ShotFrame>
+
+      {/* SHOT 02: PLAN (120vh) */}
+      <ShotFrame shot={SHOTS[1]} isStatic={isStatic}>
+        <div className="max-w-[440px] mt-auto paper-veil p-5 space-y-2.5">
+          <div className="shot-mask-line">
+            <h2 className="font-display text-[clamp(32px,3.8vw,48px)] text-[#111111]">
+              {SHOTS[1].headline}
+            </h2>
+          </div>
+          <div className="shot-mask-line shot-mask-delay-1">
+            <p className="font-prose text-[13px] text-[#33373E]">{SHOTS[1].subline}</p>
+          </div>
+        </div>
+      </ShotFrame>
+
+      {/* SHOT 03: SNAPSHOT (120vh) */}
+      <ShotFrame shot={SHOTS[2]} isStatic={isStatic}>
+        <div className="max-w-[440px] ml-auto paper-veil p-5 space-y-2.5">
+          <span
+            ref={checkpointCounterRef}
+            className="inline-block font-mono-label text-[11px] uppercase px-2 py-0.5 border border-[#111111] text-[#111111]"
+          >
+            CHECKPOINT 01 / 04
+          </span>
+          <div className="shot-mask-line">
+            <h2 className="font-display text-[clamp(32px,3.8vw,48px)] text-[#111111]">
+              {SHOTS[2].headline}
+            </h2>
+          </div>
+          <div className="shot-mask-line shot-mask-delay-1">
+            <p className="font-prose text-[13px] text-[#33373E]">{SHOTS[2].subline}</p>
+          </div>
+        </div>
+      </ShotFrame>
+
+      {/* SHOT 04: RUN (120vh) */}
+      <ShotFrame shot={SHOTS[3]} isStatic={isStatic}>
+        <div className="max-w-[460px] paper-veil p-5 space-y-3">
+          <div className="flex items-center gap-4 font-mono-label text-[11px] uppercase">
+            <span className="border border-[#111111] px-2 py-0.5 text-[#111111]">
+              LOCAL — ON DESK
+            </span>
+            <span className="border border-dashed border-[#525760] px-2 py-0.5 text-[#525760]">
+              CLOUD — TETHERED
+            </span>
+          </div>
+          <div className="shot-mask-line">
+            <h2 className="font-display text-[clamp(32px,3.8vw,48px)] text-[#111111]">
+              {SHOTS[3].headline}
+            </h2>
+          </div>
+          <div className="shot-mask-line shot-mask-delay-1">
+            <p className="font-prose text-[13px] text-[#33373E]">{SHOTS[3].subline}</p>
+          </div>
+        </div>
+      </ShotFrame>
+
+      {/* SHOT 05: FAILURE (80vh smash cut) */}
+      <ShotFrame shot={SHOTS[4]} isStatic={isStatic}>
+        <div className="max-w-[440px] ml-auto paper-veil border-[#B91C2E] p-5 space-y-2.5">
+          <div className="shot-mask-line">
+            <h2 className="font-display text-[clamp(34px,4vw,50px)] text-[#B91C2E]">
+              {SHOTS[4].headline}
+            </h2>
+          </div>
+          <div className="shot-mask-line shot-mask-delay-1">
+            <p className="font-prose text-[13px] text-[#111111]">{SHOTS[4].subline}</p>
+          </div>
+        </div>
+      </ShotFrame>
+
+      {/* SHOT 06: REWIND (200vh signature moment — bidirectional scroll rollback) */}
+      <ShotFrame shot={SHOTS[5]} isStatic={isStatic}>
+        <div className="max-w-[540px] paper-veil p-5 sm:p-6 space-y-4">
+          <h2 className="font-display text-[clamp(34px,4vw,52px)] text-[#111111]">
+            {SHOTS[5].headline}
+          </h2>
+          <p className="font-prose text-[13px] text-[#33373E]">{SHOTS[5].subline}</p>
+
+          <div
+            ref={revertContainerRef}
+            className="border border-[rgba(17,17,17,0.2)] bg-[#F4F1EA] divide-y divide-[rgba(17,17,17,0.1)] font-terminal text-[11.5px]"
+          >
+            {REVERT_LINES.map((line, i) => (
+              <div
+                key={line}
+                data-revert-idx={i}
+                data-state={i === 0 ? "active" : "pending"}
+                className="px-3 py-2 transition-colors data-[state=active]:bg-[#111111] data-[state=active]:text-[#F4F1EA] data-[state=passed]:text-[#33373E] data-[state=pending]:text-[#525760]"
+              >
+                {line}
+              </div>
+            ))}
+          </div>
+
+          <p className="font-mono-label text-[10.5px] text-[#525760]">
+            Scope: restores tracked files via shutil.copy2(); external network/API calls are not snapshotted.
+          </p>
+        </div>
+      </ShotFrame>
+
+      {/* SHOT 07: EVIDENCE (120vh notebook strips) */}
+      <ShotFrame shot={SHOTS[6]} isStatic={isStatic}>
+        <div className="max-w-[680px] paper-veil p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-display text-[clamp(30px,3.6vw,46px)] text-[#111111]">
+              {SHOTS[6].headline}
+            </h2>
+            <a
+              href={`${REPO_URL}/blob/main/docs/EVALUATIONS.md`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 min-h-[36px] font-mono-label text-[11px] underline underline-offset-4 text-[#111111] hover:text-[#B91C2E]"
+            >
+              <span>docs/EVALUATIONS.md</span>
+              <ExternalLink size={12} aria-hidden="true" />
+            </a>
+          </div>
+
+          <p className="font-prose text-[12.5px] text-[#33373E]">{SHOTS[6].subline}</p>
+
+          <div className="divide-y divide-[rgba(17,17,17,0.14)] border-t border-b border-[rgba(17,17,17,0.2)]">
+            {EVIDENCE_SHEETS.map((row) => (
+              <div
+                key={row.id}
+                className="py-2 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4"
+              >
+                <span className="font-mono-label text-[12px] font-semibold text-[#111111] shrink-0">
+                  {row.metric}
+                </span>
+                <span className="font-mono-label text-[11px] text-[#525760]">
+                  {row.caveat}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </ShotFrame>
+
+      {/* SHOT 08: END CARD + TERMINAL SLIP + FILM CREDITS FOOTER (100vh) */}
+      <ShotFrame shot={SHOTS[7]} isStatic={isStatic}>
+        <div className="max-w-[620px] paper-veil p-5 sm:p-7 pb-12 md:pb-7 space-y-5">
+          <div>
+            <h2 className="font-display text-[clamp(34px,4vw,52px)] text-[#111111] mb-2">
+              {SHOTS[7].headline}
+            </h2>
+            <p className="font-prose text-[13px] text-[#33373E]">{SHOTS[7].subline}</p>
+          </div>
+
+          {/* Taped Terminal Slip */}
+          <div className="bg-[#111111] text-[#F4F1EA] rounded-[4px] border border-[#111111] overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[rgba(244,241,234,0.16)]">
+              <div className="flex items-center gap-1" role="tablist" aria-label="Setup steps">
+                {TERMINAL_TABS.map((t, idx) => (
+                  <button
+                    key={t.id}
+                    id={`term-tab-${t.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={termTab === idx}
+                    aria-controls="term-tabpanel"
+                    onClick={() => setTermTab(idx)}
+                    className={`min-h-[36px] px-2.5 rounded-[3px] font-mono-label text-[11px] cursor-pointer transition-colors ${
+                      termTab === idx
+                        ? "bg-[#F4F1EA] text-[#111111]"
+                        : "text-[#D2D6DC] hover:text-[#F4F1EA]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyTerminal}
+                className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-[3px] border border-[rgba(244,241,234,0.28)] font-mono-label text-[11px] text-[#F4F1EA] hover:bg-[#F4F1EA] hover:text-[#111111] cursor-pointer"
+              >
+                {termCopied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                <span>{termCopied ? "Copied" : "Copy"}</span>
+              </button>
+            </div>
+            <pre
+              id="term-tabpanel"
+              role="tabpanel"
+              aria-labelledby={`term-tab-${activeTab.id}`}
+              className="p-3.5 font-terminal text-[11.5px] leading-[1.55] text-[#F4F1EA] whitespace-pre-wrap break-words"
+            >
+              <code>{activeTab.cmd}</code>
+            </pre>
+          </div>
+
+          {/* Links */}
+          <div className="flex flex-wrap items-center gap-4 font-mono-label text-[11.5px]">
+            <a
+              href={REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4 hover:text-[#B91C2E]"
+            >
+              GitHub Repository
+            </a>
+            <a
+              href={`${REPO_URL}/blob/main/README.md`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4 hover:text-[#B91C2E]"
+            >
+              README.md
+            </a>
+            <a
+              href={`${REPO_URL}/blob/main/ARCHITECTURE.md`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4 hover:text-[#B91C2E]"
+            >
+              ARCHITECTURE.md
+            </a>
+            <a
+              href={`${REPO_URL}/blob/main/docs/EVALUATIONS.md`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4 hover:text-[#B91C2E]"
+            >
+              EVALUATIONS.md
+            </a>
+          </div>
+
+          {/* Film Credits Footer */}
+          <footer className="pt-3 border-t border-[rgba(17,17,17,0.2)] flex flex-wrap items-center justify-between gap-2 font-mono-label text-[10.5px] uppercase text-[#525760]">
+            <span>DIRECTED & BUILT BY MOHAMMED QAMBAR SYED</span>
+            <span>PYTHON 3.10+ · MIT LICENSE</span>
+          </footer>
+        </div>
+      </ShotFrame>
+    </div>
+  );
+}
