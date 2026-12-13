@@ -35,6 +35,29 @@ interface ProjectedRect {
   height: number;
 }
 
+function setBoxFromVisibleObject(root: THREE.Object3D, outBox: THREE.Box3): void {
+  outBox.makeEmpty();
+  const childBox = new THREE.Box3();
+  const stack: THREE.Object3D[] = [root];
+  while (stack.length > 0) {
+    const obj = stack.pop()!;
+    if (!obj.visible) continue;
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
+      const geo = obj.geometry;
+      if (geo) {
+        if (!geo.boundingBox) geo.computeBoundingBox();
+        if (geo.boundingBox) {
+          childBox.copy(geo.boundingBox).applyMatrix4(obj.matrixWorld);
+          outBox.union(childBox);
+        }
+      }
+    }
+    for (let i = 0; i < obj.children.length; i++) {
+      stack.push(obj.children[i]);
+    }
+  }
+}
+
 function projectBoxToScreen(
   box: THREE.Box3,
   camera: THREE.Camera,
@@ -220,7 +243,10 @@ function CheckpointStackWorld({
     const s = getShotState(p);
     const { activeIndex, localProgress, easedProgress } = s;
 
-    const steppedTime = Math.floor(state.clock.elapsedTime * 8) / 8;
+    const isDebugJump = scrollStoreDebugActive();
+    const steppedTime = isDebugJump
+      ? Math.floor(p * 240) / 8
+      : Math.floor(state.clock.elapsedTime * 8) / 8;
 
     if (activeOutlineRef.current) {
       const mat = activeOutlineRef.current.material as THREE.ShaderMaterial;
@@ -235,10 +261,8 @@ function CheckpointStackWorld({
       drawCount = 5 + Math.round(clamp01(localProgress * 1.35) * 5);
     } else if (activeIndex >= 2 && (activeIndex <= 4 || (activeIndex === 5 && !shot06Enabled))) {
       drawCount = 10;
-    } else if (activeIndex === 5 && shot06Enabled) {
-      drawCount = 0;
     } else {
-      drawCount = 5;
+      drawCount = 0;
     }
     if (penLineRef.current) {
       penLineRef.current.geometry.setDrawRange(0, Math.min(10, drawCount));
@@ -274,6 +298,9 @@ function CheckpointStackWorld({
       } else if (activeIndex <= 3) {
         penRef.current.position.set(1.25 + jitterX, 0.4 + jitterY, 0.65);
         penRef.current.visible = true;
+      } else if (activeIndex === 5 && shot06Enabled) {
+        penRef.current.position.set(0.68 + jitterX, 0.35 + jitterY, 0.12);
+        penRef.current.visible = localProgress >= 0.78;
       } else {
         penRef.current.position.set(1.45 + jitterX, 0.25, 0.78);
         penRef.current.visible = activeIndex < 6;
@@ -517,7 +544,7 @@ function CheckpointStackWorld({
         if (!child.visible) return;
         // Ignore falling torn sheet below desk floor so camera stays locked on clean desk stack
         if (child === activeSheetGroupRef.current && child.position.y < -0.25) return;
-        childBox.setFromObject(child);
+        setBoxFromVisibleObject(child, childBox);
         if (!childBox.isEmpty()) {
           scratchBox.union(childBox);
         }
@@ -528,7 +555,6 @@ function CheckpointStackWorld({
     }
 
     const stageRect = getStageRect(activeIndex);
-    const isDebugJump = scrollStoreDebugActive();
     const sizeChanged =
       lastSizeRef.current.w !== size.width || lastSizeRef.current.h !== size.height;
     lastSizeRef.current.w = size.width;
@@ -588,9 +614,17 @@ function CheckpointStackWorld({
         ? Math.min(stageCx, stageDampRef.current.left + stageDampRef.current.width - halfEstW - 16)
         : Math.max(stageCx, stageDampRef.current.left + halfEstW + 16);
     } else if (shot07Enabled && activeIndex === 6 && size.width >= 1024) {
-      // Reserve right rail (~72px) + >= 72px safety gutter on the right of the viewport
-      const maxRightAllowed = size.width - 144;
-      targetStageCx = Math.min(stageCx, maxRightAllowed - halfEstW);
+      // Reserve right rail (~72px) + >= 72px safety gutter on the right; Shot 07 compact card ends at ~440px left
+      const maxRightAllowed = size.width - 130;
+      const fanHalfW = halfEstW * 1.38;
+      const cardSafeLeft = Math.min(stageDampRef.current.left, 456);
+      const minLeftAllowed = cardSafeLeft + halfEstW * 0.98;
+      targetStageCx = Math.max(minLeftAllowed, Math.min(stageCx, maxRightAllowed - fanHalfW));
+    } else if (shot06Enabled && activeIndex === 5 && size.width >= 1024) {
+      const maxRightAllowed = size.width - 96;
+      const stackHalfW = halfEstW * 1.06;
+      const minLeftAllowed = stageDampRef.current.left + halfEstW * 1.1;
+      targetStageCx = Math.max(minLeftAllowed, Math.min(stageCx, maxRightAllowed - stackHalfW));
     }
     const desiredCenter: [number, number] | undefined =
       size.width >= 768

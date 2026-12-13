@@ -114,6 +114,16 @@ export default function StoryboardHUD({
       const params = new URLSearchParams(window.location.search);
       if (params.get("debug") === "1") {
         setDebugMode(true);
+        (window as unknown as { __APEX_SET_DEBUG_PROGRESS__?: (v: number | null) => void }).__APEX_SET_DEBUG_PROGRESS__ = (
+          v: number | null
+        ) => {
+          if (v === null) {
+            setDebugProgress(null);
+          } else {
+            setDebugVal(v);
+            setDebugProgress(v);
+          }
+        };
       }
     });
 
@@ -174,6 +184,8 @@ export default function StoryboardHUD({
 
     return () => {
       cancelAnimationFrame(rafId);
+      delete (window as unknown as { __APEX_SET_DEBUG_PROGRESS__?: (v: number | null) => void })
+        .__APEX_SET_DEBUG_PROGRESS__;
       unsubSync();
       unsub();
     };
@@ -249,7 +261,7 @@ export default function StoryboardHUD({
             paddingLeft: "max(24px, env(safe-area-inset-left))",
             paddingRight: "max(24px, env(safe-area-inset-right))",
           }}
-          className="pointer-events-auto h-[52px] flex items-center justify-between gap-4 bg-[#F4F1EA]/95 border-b border-[rgba(17,17,17,0.18)]"
+          className="pointer-events-auto h-[52px] flex items-center justify-between gap-4 bg-[#F4F1EA] border-b border-[rgba(17,17,17,0.18)]"
         >
           <button
             type="button"

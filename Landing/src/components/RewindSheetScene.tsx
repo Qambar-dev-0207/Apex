@@ -484,7 +484,7 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
                   tabMeshRefs.current[idx] = el;
                 }}
                 geometry={tabGeo}
-                position={[1.72, 0.004, zTab]}
+                position={[1.56, 0.004, zTab]}
               >
                 <meshBasicMaterial color="#F4F1EA" />
               </mesh>
@@ -493,12 +493,12 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
         })}
       </group>
 
-      {/* External API Call Desk Slip — Stays Static & Untouched Across Rewind (scope honesty!) */}
+      {/* External API Call Desk Slip — Stays Static & Unoccluded at Desk Front Edge (scope honesty!) */}
       <mesh
         ref={apiSlipMeshRef}
         geometry={apiSlipGeo}
-        position={[1.18, -0.06, 0.94]}
-        rotation={[0, -0.14, 0]}
+        position={[-0.92, -0.06, 1.24]}
+        rotation={[0, 0.1, 0]}
       >
         <meshBasicMaterial color="#EAE5DA" />
       </mesh>

@@ -9,7 +9,7 @@ import {
   createGroupDocumentSheetMaterial,
   measureCanvasInkRatio,
 } from "../lib/noteSheetRenderer";
-import { getEffectiveProgress } from "../lib/scrollStore";
+import { getEffectiveProgress, scrollStore } from "../lib/scrollStore";
 import { clamp01, getShotState, lerpNum } from "../lib/shots";
 import { updateShotSync } from "../lib/shotSyncStore";
 import { createWobblyInkMaterial } from "../lib/sketchMaterials";
@@ -152,17 +152,21 @@ export default function EvidenceFanScene({ enabled }: { enabled: boolean }) {
       }
 
       const isCurrent = idx === targetActiveIdx;
-      elevSmoothRef.current[idx] = THREE.MathUtils.damp(
-        elevSmoothRef.current[idx],
-        isCurrent ? 1 : 0,
-        12,
-        dt
-      );
+      if (scrollStore.debugOverride !== null) {
+        elevSmoothRef.current[idx] = isCurrent ? 1 : 0;
+      } else {
+        elevSmoothRef.current[idx] = THREE.MathUtils.damp(
+          elevSmoothRef.current[idx],
+          isCurrent ? 1 : 0,
+          12,
+          dt
+        );
+      }
       const e = elevSmoothRef.current[idx];
 
       const offset = idx - 2; // -2, -1, 0, +1, +2
-      const baseX = offset * 0.095 * fanOpen;
-      const baseZ = offset * 0.41 * fanOpen;
+      const baseX = offset * 0.08 * fanOpen;
+      const baseZ = offset * 0.38 * fanOpen;
       const baseY = idx * 0.022;
 
       // Active sheet elevates upward cleanly and tilts toward the camera so its full detail & caveats are readable
