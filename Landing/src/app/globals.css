@@ -112,6 +112,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+.tabular-slashed {
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+@keyframes hudFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.hud-shot-fade {
+  animation: hudFade 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 /* Architectural paper plate with minimal veil so 3D desk stays dominant (70%+ open) */
 .paper-veil {
   background-color: rgba(244, 241, 234, 0.88);
@@ -237,16 +254,17 @@
   animation: penTrace 1.2s ease-in-out infinite;
 }
 
-/* Responsive Shot Runway: automatic compact panels below 768px so mobile zero-CLS static layout paints instantly */
+/* Responsive Shot Runway: outer margins stay reserved strictly for the HUD overlay */
 .shot-section-frame {
   height: auto;
-  padding-top: 2.5rem;
-  padding-bottom: 2.5rem;
   border-bottom: 1px solid rgba(17, 17, 17, 0.14);
 }
 
 .shot-inner-frame {
-  padding-top: 2rem;
+  padding-top: 108px;
+  padding-bottom: 56px;
+  padding-left: max(24px, env(safe-area-inset-left));
+  padding-right: max(38px, calc(env(safe-area-inset-right) + 14px));
 }
 
 .static-artwork-slot {
@@ -274,7 +292,10 @@
 
 @media (min-width: 768px) {
   .shot-inner-frame {
-    padding-top: 3.5rem;
+    padding-top: 118px;
+    padding-bottom: 72px;
+    padding-left: max(40px, calc(env(safe-area-inset-left) + 16px));
+    padding-right: max(84px, calc(env(safe-area-inset-right) + 56px));
   }
 
   .static-artwork-slot {
@@ -290,6 +311,15 @@
   .static-artwork-slot {
     display: block !important;
   }
+}
+
+.hud-rail-label {
+  opacity: 0;
+}
+
+.hud-rail-btn:hover .hud-rail-label,
+.hud-rail-btn:focus-visible .hud-rail-label {
+  opacity: 1;
 }
 
 /* Accessible focus rings */

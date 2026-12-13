@@ -12,11 +12,11 @@ export default function StaticShotArtwork({ shotIndex }: StaticShotArtworkProps)
   return (
     <div
       aria-hidden="true"
-      className="w-full border border-[rgba(17,17,17,0.22)] bg-[#EAE5DA] rounded-[2px] p-3"
+      className="w-full border border-[rgba(17,17,17,0.22)] bg-[#EAE5DA] rounded-[2px] p-1.5 md:p-3"
     >
       <svg
         viewBox="0 0 420 150"
-        className="w-full h-auto block"
+        className="w-auto max-w-full max-h-[72px] md:w-full md:max-h-none mx-auto h-auto block"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >

@@ -2,12 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Menu, Volume2, VolumeX, X } from "lucide-react";
-import {
-  SHOT_NAV_ITEMS,
-  SHOTS,
-  formatTimecode,
-  getShotState,
-} from "../lib/shots";
+import { SHOT_NAV_ITEMS, SHOTS, clamp01, getShotState } from "../lib/shots";
 import {
   getEffectiveProgress,
   scrollStore,
@@ -22,18 +17,90 @@ interface StoryboardHUDProps {
   onToggleReduceEffects: () => void;
 }
 
+const READABLE_SHOT_NAMES = [
+  "Cold Open",
+  "Plan",
+  "Snapshot",
+  "Run",
+  "Failure",
+  "Rewind",
+  "Evidence",
+  "End Card",
+] as const;
+
+const SHORT_MOVE_LABELS = [
+  "WIDE LOCK",
+  "TILT DOWN",
+  "PUSH IN 2S",
+  "TRACK RIGHT",
+  "SMASH CUT",
+  "DOLLY BACK 3S",
+  "FAN OUT",
+  "SETTLE DESK",
+] as const;
+
+function pad2(n: number): string {
+  return String(Math.floor(n)).padStart(2, "0");
+}
+
+/**
+ * Formats HH:MM:SS:FF at 24fps purely from scroll progress.
+ * Shots 01-05 advance 00:00:00:00 -> 00:00:22:12.
+ * Shot 06 (Rewind) counts backward smoothly back to SNAP 03 (00:00:12:00).
+ * Shots 07-08 resume forward to 00:00:40:00.
+ */
+function formatHudTimecode(rawProgress: number): string {
+  const p = clamp01(rawProgress);
+  const s = getShotState(p);
+  const fps = 24;
+  let totalSeconds = 0;
+
+  if (s.activeIndex <= 4) {
+    // 0 .. 0.5625 -> 0 .. 22.5s
+    totalSeconds = (p / SHOTS[4].end) * 22.5;
+  } else if (s.activeIndex === 5) {
+    // Rewind counts backward from 22.5s down to 12.0s
+    totalSeconds = 22.5 - s.localProgress * 10.5;
+  } else {
+    // Archive & End Card 22.5s -> 40.0s
+    const startP = SHOTS[6].start;
+    const norm = (p - startP) / Math.max(0.0001, 1 - startP);
+    totalSeconds = 22.5 + clamp01(norm) * 17.5;
+  }
+
+  const totalFrames = Math.max(0, Math.round(totalSeconds * fps));
+  const ff = totalFrames % fps;
+  const secsAll = Math.floor(totalFrames / fps);
+  const ss = secsAll % 60;
+  const mm = Math.floor(secsAll / 60) % 60;
+  const hh = Math.floor(secsAll / 3600);
+  return `${pad2(hh)}:${pad2(mm)}:${pad2(ss)}:${pad2(ff)}`;
+}
+
+function getCheckpointCounter(progress: number): number {
+  const s = getShotState(progress);
+  if (s.activeIndex < 2) return 1;
+  if (s.activeIndex === 2) {
+    return Math.min(4, Math.max(1, Math.floor(s.localProgress * 4) + 1));
+  }
+  return 4;
+}
+
 export default function StoryboardHUD({
   reduceEffects,
   onToggleReduceEffects,
 }: StoryboardHUDProps) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [inLetterbox, setInLetterbox] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [soundOn, setSoundOn] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
   const [debugVal, setDebugVal] = useState(0);
 
-  const progressBarRef = useRef<HTMLDivElement>(null);
+  const railFillDesktopRef = useRef<HTMLDivElement>(null);
+  const railFillMobileRef = useRef<HTMLDivElement>(null);
   const timecodeRef = useRef<HTMLSpanElement>(null);
+  const ckptRef = useRef<HTMLSpanElement>(null);
   const topLetterboxRef = useRef<HTMLDivElement>(null);
   const bottomLetterboxRef = useRef<HTMLDivElement>(null);
 
@@ -46,18 +113,33 @@ export default function StoryboardHUD({
     });
 
     let lastIdx = -1;
+    let lastBurn = false;
     const unsub = subscribeScroll((progress, _vel, idx) => {
-      if (progressBarRef.current) {
-        progressBarRef.current.style.transform = `scaleX(${progress})`;
+      if (railFillDesktopRef.current) {
+        railFillDesktopRef.current.style.transform = `scaleY(${progress})`;
+      }
+      if (railFillMobileRef.current) {
+        railFillMobileRef.current.style.transform = `scaleY(${progress})`;
       }
       if (timecodeRef.current) {
-        timecodeRef.current.textContent = formatTimecode(progress);
+        timecodeRef.current.textContent = formatHudTimecode(progress);
       }
+      if (ckptRef.current) {
+        const ckpt = getCheckpointCounter(progress);
+        ckptRef.current.textContent = `CKPT 0${ckpt}`;
+      }
+
       const { letterboxRatio } = getShotState(progress);
       if (topLetterboxRef.current && bottomLetterboxRef.current) {
         topLetterboxRef.current.style.transform = `scaleY(${letterboxRatio})`;
         bottomLetterboxRef.current.style.transform = `scaleY(${letterboxRatio})`;
       }
+      const nextBurn = letterboxRatio > 0.25;
+      if (nextBurn !== lastBurn) {
+        lastBurn = nextBurn;
+        setInLetterbox(nextBurn);
+      }
+
       if (idx !== lastIdx) {
         if (lastIdx !== -1) {
           penAudio.playScratch();
@@ -74,55 +156,89 @@ export default function StoryboardHUD({
   }, []);
 
   const currentShot = SHOTS[activeIndex] ?? SHOTS[0];
+  const moveLabel = SHORT_MOVE_LABELS[activeIndex] ?? "WIDE LOCK";
 
   const handleDebugChange = (val: number) => {
     setDebugVal(val);
     setDebugProgress(val);
   };
 
+  // Burn-in token flips for top slate + bottom captions when Shot 05-06 dark letterbox bars are active
+  const burnText = inLetterbox ? "text-[#F4F1EA]" : "text-[#111111]";
+  const burnTextMuted = inLetterbox
+    ? "text-[rgba(244,241,234,0.78)]"
+    : "text-[rgba(17,17,17,0.75)]";
+  const burnRed = inLetterbox ? "text-[#FF6B7A]" : "text-[#B91C2E]";
+
   return (
     <>
-      {/* 2.39:1 Letterbox Matte Bars for Shot 05 Failure Smash Cut (driven purely from scroll) */}
+      {/* Shot 05-06 Dark Letterbox Bars sitting strictly inside HUD top/bottom bands */}
       <div
         ref={topLetterboxRef}
         aria-hidden="true"
         style={{ transform: "scaleY(0)" }}
-        className="fixed top-0 left-0 right-0 h-[11vh] bg-[#111111] origin-top z-30 pointer-events-none"
+        className="fixed top-[52px] left-0 right-0 h-[58px] md:h-[78px] bg-[#111111] origin-top z-30 pointer-events-none"
       />
       <div
         ref={bottomLetterboxRef}
         aria-hidden="true"
         style={{ transform: "scaleY(0)" }}
-        className="fixed bottom-0 left-0 right-0 h-[11vh] bg-[#111111] origin-bottom z-30 pointer-events-none"
+        className="fixed bottom-0 left-0 right-0 h-[48px] md:h-[68px] bg-[#111111] origin-bottom z-30 pointer-events-none"
       />
 
-      {/* Top Pen-Line Progress Hairline */}
+      {/* Mobile (<768px) solid viewfinder matte bands so scrolling cards never pass behind fixed tl/br text */}
       <div
         aria-hidden="true"
-        className="fixed top-0 left-0 right-0 h-[2.5px] bg-[rgba(17,17,17,0.12)] z-50 pointer-events-none"
-      >
-        <div
-          ref={progressBarRef}
-          style={{ transform: `scaleX(${getEffectiveProgress()})` }}
-          className="h-full w-full bg-[#111111] origin-left"
-        />
-      </div>
+        className={`md:hidden fixed top-[52px] left-0 right-0 h-[54px] z-20 pointer-events-none border-b transition-colors duration-150 ${
+          inLetterbox ? "bg-[#111111] border-[rgba(244,241,234,0.16)]" : "bg-[#F4F1EA] border-[rgba(17,17,17,0.12)]"
+        }`}
+      />
+      <div
+        aria-hidden="true"
+        className={`md:hidden fixed bottom-0 left-0 right-0 h-[46px] z-20 pointer-events-none border-t transition-colors duration-150 ${
+          inLetterbox ? "bg-[#111111] border-[rgba(244,241,234,0.16)]" : "bg-[#F4F1EA] border-[rgba(17,17,17,0.12)]"
+        }`}
+      />
 
-      {/* Persistent Storyboard Top Header */}
-      <header className="fixed top-[2.5px] left-0 right-0 z-40 bg-[#F4F1EA]/92 border-b border-[rgba(17,17,17,0.16)]">
-        <div className="studio-container h-14 flex items-center justify-between gap-4">
+      {/* Unified CSS Grid HUD Shell in Outer Margin Band */}
+      <div
+        data-hud-root="true"
+        data-burn-in={inLetterbox ? "true" : "false"}
+        className="fixed inset-0 z-40 pointer-events-none grid w-full"
+        style={{
+          gridTemplateRows: "52px auto 1fr auto",
+          gridTemplateColumns: "minmax(0, auto) minmax(0, 1fr) minmax(0, auto)",
+          gridTemplateAreas: `
+            "header header header"
+            "tl     .      tr"
+            ".      .      rail"
+            "bl     .      br"
+          `,
+          paddingBottom: "max(24px, env(safe-area-inset-bottom))",
+        }}
+      >
+        {/* Top Bar Header */}
+        <header
+          data-hud-item="header"
+          style={{
+            gridArea: "header",
+            paddingLeft: "max(24px, env(safe-area-inset-left))",
+            paddingRight: "max(24px, env(safe-area-inset-right))",
+          }}
+          className="pointer-events-auto h-[52px] flex items-center justify-between gap-4 bg-[#F4F1EA]/95 border-b border-[rgba(17,17,17,0.18)]"
+        >
           <button
             type="button"
             onClick={() => scrollToShot(0)}
             className="inline-flex items-center gap-2 min-h-[44px] font-display text-[24px] tracking-tight text-[#111111] cursor-pointer"
           >
             <span>APEX</span>
-            <span className="font-mono-label text-[10px] uppercase text-[#525760]">
+            <span className="hidden sm:inline font-mono-label text-[13px] font-medium uppercase tabular-slashed text-[rgba(17,17,17,0.72)]">
               / REEL 01
             </span>
           </button>
 
-          {/* Preserved Nav Items mapped directly to Storyboard Shots 02, 04, 06, 07, 08 */}
+          {/* Preserved Nav Links (active mark uses ink only — red reserved strictly for Shots 05-06) */}
           <nav aria-label="Primary storyboard navigation" className="hidden lg:flex items-center gap-5">
             {SHOT_NAV_ITEMS.map((item) => {
               const isActive = activeIndex === item.shotIndex;
@@ -131,31 +247,27 @@ export default function StoryboardHUD({
                   key={item.href}
                   type="button"
                   onClick={() => scrollToShot(item.shotIndex)}
-                  className={`relative inline-flex items-center gap-1.5 min-h-[44px] font-mono-label text-[11.5px] cursor-pointer transition-colors ${
-                    isActive ? "text-[#111111] font-semibold" : "text-[#525760] hover:text-[#111111]"
+                  className={`relative inline-flex items-center min-h-[44px] px-1 font-mono-label text-[13px] font-medium cursor-pointer transition-colors ${
+                    isActive
+                      ? "text-[#111111] underline underline-offset-4 decoration-2"
+                      : "text-[rgba(17,17,17,0.72)] hover:text-[#111111]"
                   }`}
                 >
-                  {isActive && (
-                    <span
-                      aria-hidden="true"
-                      className="w-1.5 h-1.5 rounded-full bg-[#B91C2E]"
-                    />
-                  )}
-                  <span>{item.label}</span>
+                  {item.label}
                 </button>
               );
             })}
           </nav>
 
-          {/* Right Utilities: Reduce Effects + Pen Sound Toggle + Mobile Menu */}
+          {/* Utilities */}
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onToggleReduceEffects}
               aria-pressed={reduceEffects}
-              className="inline-flex items-center min-h-[40px] px-2.5 rounded-[4px] border border-[rgba(17,17,17,0.22)] font-mono-label text-[10.5px] text-[#111111] hover:bg-[#EAE5DA] cursor-pointer"
+              className="inline-flex items-center min-h-[40px] px-2.5 rounded-[4px] border border-[rgba(17,17,17,0.28)] font-mono-label text-[13px] font-medium text-[#111111] hover:bg-[#EAE5DA] cursor-pointer whitespace-nowrap"
             >
-              <span className="md:hidden">Static mode: ON</span>
+              <span className="md:hidden">Static: ON</span>
               <span className="hidden md:inline">
                 {reduceEffects ? "Static mode: ON" : "Reduce effects"}
               </span>
@@ -169,13 +281,13 @@ export default function StoryboardHUD({
               }}
               aria-pressed={soundOn}
               aria-label={soundOn ? "SFX ON — mute pen scratch sound" : "SFX OFF — enable pen scratch sound"}
-              className={`hidden sm:inline-flex items-center gap-1 min-h-[40px] px-2.5 rounded-[4px] border font-mono-label text-[10.5px] cursor-pointer transition-colors ${
+              className={`hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-2.5 rounded-[4px] border font-mono-label text-[13px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
                 soundOn
                   ? "border-[#111111] bg-[#111111] text-[#F4F1EA]"
-                  : "border-[rgba(17,17,17,0.22)] text-[#525760] hover:text-[#111111]"
+                  : "border-[rgba(17,17,17,0.28)] text-[rgba(17,17,17,0.76)] hover:text-[#111111]"
               }`}
             >
-              {soundOn ? <Volume2 size={13} aria-hidden="true" /> : <VolumeX size={13} aria-hidden="true" />}
+              {soundOn ? <Volume2 size={14} aria-hidden="true" /> : <VolumeX size={14} aria-hidden="true" />}
               <span>{soundOn ? "SFX ON" : "SFX OFF"}</span>
             </button>
 
@@ -189,91 +301,261 @@ export default function StoryboardHUD({
               {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
             </button>
           </div>
+
+          {/* Mobile Drawer */}
+          {mobileMenuOpen && (
+            <div className="lg:hidden fixed top-[52px] left-0 right-0 border-b border-[rgba(17,17,17,0.2)] bg-[#F4F1EA] px-6 py-3 flex flex-col gap-1 z-50">
+              {SHOT_NAV_ITEMS.map((item) => (
+                <button
+                  key={item.href}
+                  type="button"
+                  onClick={() => {
+                    scrollToShot(item.shotIndex);
+                    setMobileMenuOpen(false);
+                  }}
+                  className="flex items-center justify-between min-h-[44px] px-2 font-mono-label text-[13px] font-medium text-[#111111] border-b border-[rgba(17,17,17,0.08)]"
+                >
+                  <span>{item.label}</span>
+                  <span className="tabular-slashed text-[rgba(17,17,17,0.72)]">
+                    SHOT 0{item.shotIndex + 1}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </header>
+
+        {/* Full Outer Viewfinder Border (~25% opacity ink) + Zero-Offset 4 Corner Crop Marks */}
+        <div
+          aria-hidden="true"
+          style={{
+            gridRow: "2 / 5",
+            gridColumn: "1 / 4",
+            marginTop: "4px",
+            marginLeft: "max(24px, env(safe-area-inset-left))",
+            marginRight: "max(24px, env(safe-area-inset-right))",
+            borderColor: inLetterbox ? "rgba(244, 241, 234, 0.28)" : "rgba(17, 17, 17, 0.25)",
+          }}
+          className="relative border pointer-events-none"
+        >
+          <span
+            className={`absolute top-0 left-0 w-3.5 h-3.5 border-t-2 border-l-2 ${
+              inLetterbox ? "border-[#F4F1EA]" : "border-[#111111]"
+            }`}
+          />
+          <span
+            className={`absolute top-0 right-0 w-3.5 h-3.5 border-t-2 border-r-2 ${
+              inLetterbox ? "border-[#F4F1EA]" : "border-[#111111]"
+            }`}
+          />
+          <span
+            className={`absolute bottom-0 left-0 w-3.5 h-3.5 border-b-2 border-l-2 ${
+              inLetterbox ? "border-[#F4F1EA]" : "border-[#111111]"
+            }`}
+          />
+          <span
+            className={`absolute bottom-0 right-0 w-3.5 h-3.5 border-b-2 border-r-2 ${
+              inLetterbox ? "border-[#F4F1EA]" : "border-[#111111]"
+            }`}
+          />
         </div>
 
-        {/* Mobile Nav Drawer */}
-        {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-[rgba(17,17,17,0.16)] bg-[#F4F1EA] px-4 py-3 flex flex-col gap-1">
-            {SHOT_NAV_ITEMS.map((item) => (
-              <button
-                key={item.href}
-                type="button"
-                onClick={() => {
-                  scrollToShot(item.shotIndex);
-                  setMobileMenuOpen(false);
-                }}
-                className="flex items-center justify-between min-h-[44px] px-2 font-mono-label text-[12px] text-[#111111] border-b border-[rgba(17,17,17,0.08)]"
-              >
-                <span>{item.label}</span>
-                <span className="text-[#525760]">SHOT 0{item.shotIndex + 1}</span>
-              </button>
-            ))}
+        {/* TOP-LEFT SLATE + Story-Aware Alert */}
+        <div
+          data-hud-item="tl"
+          key={currentShot.code}
+          style={{
+            gridArea: "tl",
+            paddingTop: "10px",
+            paddingLeft: "max(36px, calc(env(safe-area-inset-left) + 12px))",
+          }}
+          className="hud-shot-fade self-start justify-self-start flex flex-col gap-0.5 pointer-events-none md:pt-[10px]"
+        >
+          <div className={`font-mono-label text-[22px] md:text-[28px] leading-none font-medium tabular-slashed ${burnText}`}>
+            {currentShot.code} / 08
           </div>
-        )}
-      </header>
-
-      {/* Bottom-Left HUD: Current Shot Readout */}
-      <div className="fixed bottom-3 sm:bottom-4 left-3 sm:left-4 md:left-8 z-40 pointer-events-none">
-        <div className="paper-veil px-2.5 sm:px-3 py-1 sm:py-1.5 font-mono-label text-[10px] sm:text-[11px] uppercase text-[#111111]">
-          SHOT {currentShot.code}/08 — {currentShot.title}
-        </div>
-      </div>
-
-      {/* Bottom-Right HUD: Film Timecode Driven Purely by Progress */}
-      <div className="fixed bottom-3 sm:bottom-4 right-3 sm:right-4 md:right-8 z-40 pointer-events-none flex items-center gap-3">
-        <div className="paper-veil px-2.5 sm:px-3 py-1 sm:py-1.5 font-mono-label text-[10px] sm:text-[11px] text-[#111111] tabular-nums">
-          <span ref={timecodeRef}>00:00:00</span>
-          <span className="hidden sm:inline text-[#525760] ml-2">24FPS</span>
-        </div>
-      </div>
-
-      {/* Right-Edge Filmstrip: 8 Clickable Shot Thumbnails */}
-      <aside
-        aria-label="Storyboard shot filmstrip"
-        className="hidden md:flex fixed right-3 lg:right-5 top-1/2 -translate-y-1/2 z-40 flex-col gap-1"
-      >
-        {SHOTS.map((shot) => {
-          const active = activeIndex === shot.index;
-          const isFailure = shot.index === 4;
-          return (
-            <button
-              key={shot.id}
-              type="button"
-              onClick={() => {
-                if (scrollStore.debugOverride !== null) {
-                  setDebugProgress(shot.start + 0.01);
-                  setDebugVal(shot.start + 0.01);
-                }
-                scrollToShot(shot.index);
-              }}
-              aria-label={`Jump to Shot ${shot.code}: ${shot.title}`}
-              aria-current={active ? "step" : undefined}
-              className="group relative flex items-center justify-end min-w-[44px] min-h-[26px] pr-1 cursor-pointer"
-            >
-              <span className="hidden group-hover:inline-block mr-2 font-mono-label text-[10px] uppercase bg-[#F4F1EA] border border-[rgba(17,17,17,0.22)] px-1.5 py-0.5 text-[#111111]">
-                {shot.code} {shot.title}
-              </span>
+          <div className="flex flex-row items-baseline gap-2.5 md:flex-col md:items-start md:gap-0.5">
+            <div className={`font-mono-label text-[13px] leading-tight font-medium uppercase tracking-[0.06em] whitespace-nowrap ${burnTextMuted}`}>
+              {currentShot.title}
+            </div>
+            {activeIndex >= 2 && activeIndex <= 3 && (
               <span
-                className={`w-7 h-[18px] border flex items-center justify-center font-mono-label text-[9px] transition-all ${
-                  active
-                    ? isFailure
-                      ? "bg-[#B91C2E] text-[#F4F1EA] border-[#B91C2E]"
-                      : "bg-[#111111] text-[#F4F1EA] border-[#111111]"
-                    : "bg-[#F4F1EA]/90 text-[#525760] border-[rgba(17,17,17,0.3)] group-hover:border-[#111111]"
-                }`}
+                ref={ckptRef}
+                className={`font-mono-label text-[13px] leading-tight font-medium uppercase tabular-slashed whitespace-nowrap ${burnTextMuted}`}
               >
-                {shot.code}
+                CKPT 0{getCheckpointCounter(getEffectiveProgress())}
               </span>
-            </button>
-          );
-        })}
-      </aside>
+            )}
+            {activeIndex === 4 && (
+              <span className={`font-mono-label text-[13px] leading-tight font-medium uppercase tracking-wide whitespace-nowrap ${burnRed}`}>
+                VERIFY FAILED
+              </span>
+            )}
+            {activeIndex === 5 && (
+              <span className={`font-mono-label text-[13px] leading-tight font-medium uppercase tracking-wide tabular-slashed whitespace-nowrap ${burnRed}`}>
+                &lt;&lt; RESTORING CKPT 03
+              </span>
+            )}
+          </div>
+        </div>
 
-      {/* ?debug=1 Progress Scrubber Bar for Phase 1-2 Inspection */}
+        {/* TOP-RIGHT CAMERA MOVE (desktop/tablet >=768px only) */}
+        <div
+          data-hud-item="tr"
+          style={{
+            gridArea: "tr",
+            paddingTop: "14px",
+            paddingRight: "max(36px, calc(env(safe-area-inset-right) + 12px))",
+          }}
+          className="hidden md:flex items-center gap-2 self-start justify-self-end pointer-events-none"
+        >
+          <svg
+            width="28"
+            height="14"
+            viewBox="0 0 28 14"
+            aria-hidden="true"
+            className={burnText}
+          >
+            <path
+              d="M2 10 Q14 2 25 6"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+            <path
+              d="M21 3 L26 6 L21 9"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span className={`font-mono-label text-[13px] font-medium uppercase tabular-slashed ${burnTextMuted}`}>
+            {moveLabel}
+          </span>
+        </div>
+
+        {/* RIGHT-EDGE RAIL */}
+        <div
+          style={{
+            gridArea: "rail",
+            paddingRight: "max(28px, calc(env(safe-area-inset-right) + 4px))",
+          }}
+          className="self-center justify-self-end flex items-center"
+        >
+          {/* Mobile (<768px): thin progress line on right edge only, no tick labels */}
+          <div
+            data-hud-item="rail-mobile"
+            aria-hidden="true"
+            className="md:hidden relative w-[2px] h-[120px] bg-[rgba(17,17,17,0.2)] overflow-hidden"
+          >
+            <div
+              ref={railFillMobileRef}
+              style={{ transform: `scaleY(${getEffectiveProgress()})` }}
+              className="w-full h-full bg-[#111111] origin-top"
+            />
+          </div>
+
+          {/* Desktop/Tablet (>=768px): Accessible <nav> with 8 ticks + pen fill line + hover/focus shot name */}
+          <nav
+            data-hud-item="rail"
+            aria-label="Storyboard shot timeline"
+            className="hidden md:flex relative pointer-events-auto flex-col justify-center"
+          >
+            {/* Continuous Pen Progress Line Behind Ticks */}
+            <div
+              aria-hidden="true"
+              className="absolute right-[2px] top-[14px] bottom-[14px] w-[2px] bg-[rgba(17,17,17,0.2)]"
+            >
+              <div
+                ref={railFillDesktopRef}
+                style={{ transform: `scaleY(${getEffectiveProgress()})` }}
+                className="w-full h-full bg-[#111111] origin-top"
+              />
+            </div>
+
+            {SHOTS.map((shot, idx) => {
+              const active = activeIndex === idx;
+              const readable = READABLE_SHOT_NAMES[idx] ?? shot.title;
+              return (
+                <button
+                  key={shot.id}
+                  type="button"
+                  onClick={() => {
+                    if (scrollStore.debugOverride !== null) {
+                      setDebugProgress(shot.start + 0.01);
+                      setDebugVal(shot.start + 0.01);
+                    }
+                    scrollToShot(idx);
+                  }}
+                  aria-label={`Go to shot ${idx + 1}: ${readable}`}
+                  aria-current={active ? "step" : undefined}
+                  className="hud-rail-btn group relative flex items-center justify-end gap-1.5 h-[32px] pointer-coarse:h-[44px] min-w-[32px] pointer-coarse:min-w-[44px] pr-1 font-mono-label font-medium tabular-slashed cursor-pointer"
+                >
+                  {/* Name revealed to the left on hover or keyboard focus without expanding rail rect */}
+                  <span className="hud-rail-label pointer-events-none absolute right-full top-1/2 -translate-y-1/2 mr-2 whitespace-nowrap transition-opacity duration-150 font-mono-label text-[13px] font-medium uppercase text-[#111111] bg-[#F4F1EA]/95 px-1.5">
+                    {readable}
+                  </span>
+
+                  {/* Active number (13px, unboxed, tabular slashed-zero) */}
+                  {active && (
+                    <span className="font-mono-label text-[13px] font-medium text-[#111111] tabular-slashed">
+                      {shot.code}
+                    </span>
+                  )}
+
+                  {/* Short / longer tick mark (zero boxes) */}
+                  <span
+                    aria-hidden="true"
+                    className={`block h-[2px] transition-all duration-150 ${
+                      active ? "w-4 bg-[#111111]" : "w-2.5 bg-[rgba(17,17,17,0.68)] group-hover:bg-[#111111]"
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* BOTTOM-LEFT: Single Handwritten Caption (>= 18px, hidden on mobile <768px) */}
+        <div
+          data-hud-item="bl"
+          style={{
+            gridArea: "bl",
+            paddingBottom: "4px",
+            paddingLeft: "max(36px, calc(env(safe-area-inset-left) + 12px))",
+          }}
+          className="hidden md:flex self-end justify-self-start pointer-events-none"
+        >
+          <span className={`font-note text-[20px] leading-tight font-medium tabular-slashed ${burnText}`}>
+            {currentShot.marginNote}
+          </span>
+        </div>
+
+        {/* BOTTOM-RIGHT: Timecode HH:MM:SS:FF + 24 FPS, No Box */}
+        <div
+          data-hud-item="br"
+          style={{
+            gridArea: "br",
+            paddingBottom: "4px",
+            paddingRight: "max(36px, calc(env(safe-area-inset-right) + 12px))",
+          }}
+          className={`self-end justify-self-end whitespace-nowrap flex items-baseline gap-2 pointer-events-none font-mono-label font-medium tabular-slashed ${burnText}`}
+        >
+          <span ref={timecodeRef} className="text-[14px] md:text-[15px] tracking-tight">
+            00:00:00:00
+          </span>
+          <span className={`text-[13px] ${burnTextMuted}`}>24 FPS</span>
+        </div>
+      </div>
+
+      {/* ?debug=1 Progress Scrubber Bar */}
       {debugMode && (
-        <div className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 paper-veil px-4 py-2.5 flex flex-col gap-2 w-[min(94vw,560px)]">
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 paper-veil px-4 py-2 flex flex-col gap-2 w-[min(94vw,560px)]">
           <div className="flex items-center gap-3">
-            <span className="font-mono-label text-[10.5px] uppercase text-[#111111] shrink-0">
+            <span className="font-mono-label text-[13px] font-medium uppercase text-[#111111] shrink-0 tabular-slashed">
               DEBUG p={debugVal.toFixed(3)}
             </span>
             <input
@@ -289,7 +571,7 @@ export default function StoryboardHUD({
             <button
               type="button"
               onClick={() => setDebugProgress(null)}
-              className="font-mono-label text-[10px] px-2 py-1 border border-[#111111] cursor-pointer"
+              className="font-mono-label text-[13px] font-medium px-2 py-1 border border-[#111111] cursor-pointer"
             >
               LIVE
             </button>
@@ -305,10 +587,10 @@ export default function StoryboardHUD({
                     handleDebugChange(mid);
                     scrollToShot(shot.index);
                   }}
-                  className={`px-2 py-0.5 font-mono-label text-[10px] border cursor-pointer ${
+                  className={`px-2 py-0.5 font-mono-label text-[13px] font-medium border cursor-pointer tabular-slashed ${
                     activeIndex === shot.index
                       ? "bg-[#111111] text-[#F4F1EA] border-[#111111]"
-                      : "bg-[#F4F1EA] text-[#111111] border-[rgba(17,17,17,0.25)]"
+                      : "bg-[#F4F1EA] text-[#111111] border-[rgba(17,17,17,0.28)]"
                   }`}
                 >
                   {shot.code}

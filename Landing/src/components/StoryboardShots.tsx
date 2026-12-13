@@ -323,10 +323,10 @@ export default function StoryboardShots({
             </a>
           </div>
 
-          {/* Film Credits Footer */}
-          <footer className="pt-3 border-t border-[rgba(17,17,17,0.2)] flex flex-wrap items-center justify-between gap-2 font-mono-label text-[10.5px] uppercase text-[#525760]">
+          {/* Film Credits Footer (includes moved metadata from HUD) */}
+          <footer className="pt-3 border-t border-[rgba(17,17,17,0.2)] flex flex-wrap items-center justify-between gap-2 font-mono-label text-[11px] uppercase text-[#33373E]">
             <span>DIRECTED & BUILT BY MOHAMMED QAMBAR SYED</span>
-            <span>PYTHON 3.10+ · MIT LICENSE</span>
+            <span>LOCAL-FIRST PYTHON // 3.10+ // MIT</span>
           </footer>
         </div>
       </ShotFrame>
