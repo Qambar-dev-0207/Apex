@@ -3,6 +3,7 @@ import {
   interpolateFraming,
   lerpScalar,
 } from "./cameraFraming";
+import { EVIDENCE_ITEMS } from "./evidence";
 
 export type ShotEaseName = "linear" | "outCubic" | "inOutCubic" | "outExpo";
 
@@ -479,33 +480,11 @@ export function formatTimecode(progress: number): string {
   return `${pad(mins)}:${pad(secs)}:${pad(frames)}`;
 }
 
-export const EVIDENCE_SHEETS = [
-  {
-    id: "pytest",
-    metric: "470 / 473 pytest",
-    caveat: "47 self-authored test files (10m 10s); 22/23 on local test_e2e_full_apex.py",
-  },
-  {
-    id: "humaneval",
-    metric: "5 / 5 HumanEval-Lite",
-    caveat: "22 assertions in Python 3.13 subprocess; 5-task subset, not full 164-task suite",
-  },
-  {
-    id: "chroma",
-    metric: "1.0 Recall@3 / MRR",
-    caveat: "ChromaDB 384-d ONNX over n=5 synthetic queries; zero external baseline",
-  },
-  {
-    id: "compass",
-    metric: "5.75 ms AST lookup",
-    caveat: "CodeCompass symbol mean lookup (668.80 ms cold build, 5%–12% raw token ratio)",
-  },
-  {
-    id: "reflex",
-    metric: "0.003 ms reflex p95",
-    caveat: "250 warm regex trials (44.67 ms cold mean); skips LLM on regex hits only",
-  },
-] as const;
+export const EVIDENCE_SHEETS = EVIDENCE_ITEMS.map((item) => ({
+  id: item.id,
+  metric: item.metricFull,
+  caveat: item.detail,
+}));
 
 export const REVERT_LINES = [
   "src/calc.py         [SyntaxError line 2 — VERIFY FAIL]",

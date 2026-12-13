@@ -13,11 +13,13 @@ function scrollStoreDebugActive(): boolean {
 }
 import { SHOTS, clamp01, getShotState, lerpNum } from "../lib/shots";
 import { ShotFraming, solveCameraFromFraming } from "../lib/cameraFraming";
+import { resolveShotContentFlags } from "../lib/sheetFlags";
 import {
   createSketchNodeMaterial,
   createSketchPaperMaterial,
   createWobblyInkMaterial,
 } from "../lib/sketchMaterials";
+import EvidenceFanScene from "./EvidenceFanScene";
 import HeroSheetSurface, { heroSheetRuntime } from "./HeroSheetSurface";
 
 const NODE_X = [-1.05, -0.52, 0.0, 0.52, 1.05] as const;
@@ -83,9 +85,11 @@ function rectsIntersect(a: ProjectedRect, b: DOMRect): boolean {
 
 function CheckpointStackWorld({
   debugMode,
+  shot07Enabled,
   onHeroReady,
 }: {
   debugMode: boolean;
+  shot07Enabled: boolean;
   onHeroReady?: () => void;
 }) {
   const { size } = useThree();
@@ -459,9 +463,13 @@ function CheckpointStackWorld({
     }
 
     if (stackGroupRef.current) {
+      const hidePlaceholderForShot07 = shot07Enabled && activeIndex === 6;
+      stackGroupRef.current.visible = !hidePlaceholderForShot07;
       let fanT = 0;
-      if (activeIndex === 6) fanT = easedProgress;
-      else if (activeIndex === 7) fanT = 1 - easedProgress;
+      if (!shot07Enabled) {
+        if (activeIndex === 6) fanT = easedProgress;
+        else if (activeIndex === 7) fanT = 1 - easedProgress;
+      }
 
       // In Shot 01, step stack edges visibly beneath bottom-right of top sheet
       const shot01StepT =
@@ -552,16 +560,20 @@ function CheckpointStackWorld({
     }
 
     // Hero Shot 01 starts slightly left (-0.06), blending cleanly into [data-stage] horizontal center for Shots 02..08
-    // Keep Shot 01 controls/slip free of card edges on ultrawide (>=1600) by honoring stage Cx clamped inside free side
+    // Keep Shot 07 fan >= 72px clear left of the right rail and clear of left/right DOM cards
     const stageBlend = activeIndex === 0 ? clamp01((localProgress - 0.35) / 0.55) : 1.0;
     const heroCx = size.width * (0.5 + fCur.viewOffsetX);
     let targetStageCx = stageCx;
+    const halfEstW = size.width * fCur.fillFraction * 0.5;
+    const isLeftStage = SHOTS[activeIndex]?.stage === "left";
     if (size.width >= 1600) {
-      const halfEstW = size.width * fCur.fillFraction * 0.52;
-      const isLeftStage = SHOTS[activeIndex]?.stage === "left";
       targetStageCx = isLeftStage
         ? Math.min(stageCx, stageDampRef.current.left + stageDampRef.current.width - halfEstW - 16)
         : Math.max(stageCx, stageDampRef.current.left + halfEstW + 16);
+    } else if (shot07Enabled && activeIndex === 6 && size.width >= 1024) {
+      // Reserve right rail (~72px) + >= 72px safety gutter on the right of the viewport
+      const maxRightAllowed = size.width - 144;
+      targetStageCx = Math.min(stageCx, maxRightAllowed - halfEstW);
     }
     const desiredCenter: [number, number] | undefined =
       size.width >= 768
@@ -765,6 +777,9 @@ function CheckpointStackWorld({
           ))}
         </group>
 
+        {/* Shot 07: Five Real Lab Notebook Evidence Sheets (behind ?sheets=07 flag) */}
+        <EvidenceFanScene enabled={shot07Enabled} />
+
         {/* Peeling Snapshot Copy Sheet (Shot 03) */}
         <group ref={copySheetRef} visible={false}>
           <mesh geometry={sheetGeo} material={paperMat} />
@@ -848,6 +863,7 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
   const [dpr, setDpr] = useState(1.5);
   const [hidden, setHidden] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
+  const [sheetFlags, setSheetFlags] = useState(() => resolveShotContentFlags(""));
 
   useEffect(() => {
     updateLoadMilestone({ chunkLoaded: true });
@@ -855,6 +871,7 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
       if (window.location.search.includes("debug=1")) {
         setDebugMode(true);
       }
+      setSheetFlags(resolveShotContentFlags(window.location.search));
     });
     const onVis = () => setHidden(document.hidden);
     document.addEventListener("visibilitychange", onVis);
@@ -936,7 +953,11 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
             onDecline={() => setDpr(1.1)}
             onIncline={() => setDpr(1.65)}
           />
-          <CheckpointStackWorld debugMode={debugMode} onHeroReady={onHeroReady} />
+          <CheckpointStackWorld
+            debugMode={debugMode}
+            shot07Enabled={sheetFlags.shot07}
+            onHeroReady={onHeroReady}
+          />
         </Canvas>
       </div>
 

@@ -11,6 +11,7 @@ import {
   subscribeScroll,
 } from "../lib/scrollStore";
 import { penAudio } from "../lib/penAudio";
+import { HandNoteText } from "./TypographicHelpers";
 
 interface StoryboardHUDProps {
   reduceEffects: boolean;
@@ -542,7 +543,7 @@ export default function StoryboardHUD({
           className="hidden md:flex self-end justify-self-start pointer-events-none"
         >
           <span className={`font-note text-[20px] leading-tight font-medium tabular-slashed ${burnText}`}>
-            {currentShot.marginNote}
+            <HandNoteText text={currentShot.marginNote} />
           </span>
         </div>
 

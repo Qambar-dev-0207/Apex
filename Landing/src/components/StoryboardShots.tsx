@@ -2,15 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink } from "lucide-react";
+import { EVIDENCE_ITEMS, EVIDENCE_META } from "../lib/evidence";
 import {
-  EVIDENCE_SHEETS,
   REPO_URL,
   REVERT_LINES,
   SHOTS,
   getShotState,
 } from "../lib/shots";
+import { getShotSyncState, subscribeShotSync } from "../lib/shotSyncStore";
 import { subscribeScroll } from "../lib/scrollStore";
 import ShotFrame from "./ShotFrame";
+import { SerifWithLiningNumerals } from "./TypographicHelpers";
 
 const TERMINAL_TABS = [
   {
@@ -44,6 +46,13 @@ export default function StoryboardShots({
 
   const [termTab, setTermTab] = useState(0);
   const [termCopied, setTermCopied] = useState(false);
+  const [activeEvidenceIdx, setActiveEvidenceIdx] = useState(0);
+
+  useEffect(() => {
+    return subscribeShotSync(() => {
+      setActiveEvidenceIdx(getShotSyncState().activeEvidenceIdx);
+    });
+  }, []);
 
   // Sync Shot 03 counter (01..04) and Shot 06 revert diff lines purely from scroll progress
   useEffect(() => {
@@ -197,41 +206,66 @@ export default function StoryboardShots({
         </div>
       </ShotFrame>
 
-      {/* SHOT 07: EVIDENCE (120vh notebook strips) */}
+      {/* SHOT 07: EVIDENCE (5 notebook sheets in 3D + shrunk summary card + collapsible SEO/fallback list) */}
       <ShotFrame shot={SHOTS[6]} isStatic={isStatic}>
-        <div data-card data-card-shot="6" className="w-full max-w-[560px] paper-veil p-4 sm:p-5 space-y-3">
+        <div data-card data-card-shot="6" className="w-full max-w-[400px] paper-veil p-4 sm:p-5 space-y-2.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-[clamp(26px,3.2vw,42px)] text-[#111111]">
-              {SHOTS[6].headline}
+            <h2 className="font-display text-[clamp(26px,3vw,40px)] text-[#111111]">
+              <SerifWithLiningNumerals text={SHOTS[6].headline} />
             </h2>
             <a
-              href={`${REPO_URL}/blob/main/docs/EVALUATIONS.md`}
+              href={`${REPO_URL}${EVIDENCE_META.sourceDocPath}`}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 min-h-[36px] font-mono-label text-[11px] underline underline-offset-4 text-[#111111] hover:text-[#B91C2E]"
             >
-              <span>docs/EVALUATIONS.md</span>
+              <span>{EVIDENCE_META.sourceDocLabel}</span>
               <ExternalLink size={12} aria-hidden="true" />
             </a>
           </div>
 
-          <p className="font-prose text-[12.5px] text-[#33373E]">{SHOTS[6].subline}</p>
+          <p className="font-prose text-[12.5px] text-[#33373E]">{EVIDENCE_META.subline}.</p>
 
-          <div className="divide-y divide-[rgba(17,17,17,0.14)] border-t border-b border-[rgba(17,17,17,0.2)]">
-            {EVIDENCE_SHEETS.map((row) => (
-              <div
-                key={row.id}
-                className="py-1.5 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-3"
-              >
-                <span className="font-mono-label text-[11.5px] font-semibold text-[#111111] shrink-0">
-                  {row.metric}
-                </span>
-                <span className="font-mono-label text-[10.5px] text-[#525760]">
-                  {row.caveat}
-                </span>
-              </div>
-            ))}
-          </div>
+          <details
+            data-evidence-details="true"
+            open={isStatic ? true : undefined}
+            className="border-t border-[rgba(17,17,17,0.18)] pt-2"
+          >
+            <summary className="cursor-pointer font-mono-label text-[11px] font-medium uppercase tracking-wide text-[#111111] select-none py-1">
+              {EVIDENCE_META.listToggleLabel}
+            </summary>
+            <ul className="mt-2 divide-y divide-[rgba(17,17,17,0.14)] border-t border-b border-[rgba(17,17,17,0.2)]">
+              {EVIDENCE_ITEMS.map((item, idx) => {
+                const isActive = !isStatic && activeEvidenceIdx === idx;
+                return (
+                  <li
+                    key={item.id}
+                    data-evidence-row={item.id}
+                    data-active-evidence={isActive ? "true" : "false"}
+                    className={`py-1.5 px-1.5 transition-colors flex flex-col gap-0.5 ${
+                      isActive ? "bg-[#111111] text-[#F4F1EA]" : "text-[#111111]"
+                    }`}
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-mono-label text-[10.5px] opacity-80">
+                        {item.sheetCode}
+                      </span>
+                      <span className="font-mono-label text-[11.5px] font-semibold">
+                        {item.figure} {item.label}
+                      </span>
+                    </div>
+                    <span
+                      className={`font-mono-label text-[10.5px] ${
+                        isActive ? "text-[#EAE5DA]" : "text-[#525760]"
+                      }`}
+                    >
+                      {item.detail}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
         </div>
       </ShotFrame>
 
