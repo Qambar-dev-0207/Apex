@@ -17,6 +17,7 @@ import {
   createSketchPaperMaterial,
   createWobblyInkMaterial,
 } from "../lib/sketchMaterials";
+import HeroSheetSurface, { heroSheetRuntime } from "./HeroSheetSurface";
 
 const NODE_X = [-1.05, -0.52, 0.0, 0.52, 1.05] as const;
 
@@ -79,12 +80,23 @@ function rectsIntersect(a: ProjectedRect, b: DOMRect): boolean {
   );
 }
 
-function CheckpointStackWorld({ debugMode }: { debugMode: boolean }) {
+function CheckpointStackWorld({
+  debugMode,
+  onHeroReady,
+}: {
+  debugMode: boolean;
+  onHeroReady?: () => void;
+}) {
   const { size } = useThree();
-  const targetRef = useRef(new THREE.Vector3(0.2, 0.1, 0));
-  const baseCamRef = useRef(new THREE.Vector3(1.8, 3.6, 5.8));
-  const desiredCam = useRef(new THREE.Vector3(1.8, 3.6, 5.8));
-  const desiredTarget = useRef(new THREE.Vector3(0.3, 0.1, 0));
+  const targetRef = useRef(new THREE.Vector3(0.3, 0.02, 0.05));
+  const baseCamRef = useRef(new THREE.Vector3(0.34, 5.28, 1.16));
+  const desiredCam = useRef(new THREE.Vector3(0.34, 5.28, 1.16));
+  const desiredTarget = useRef(new THREE.Vector3(0.3, 0.02, 0.05));
+  const heroInnerBox = useMemo(() => new THREE.Box3(), []);
+  const penWorldBox = useMemo(() => new THREE.Box3(), []);
+  const stackEdgeBoxA = useMemo(() => new THREE.Box3(), []);
+  const stackEdgeBoxB = useMemo(() => new THREE.Box3(), []);
+  const worldBoxPt = useMemo(() => new THREE.Vector3(), []);
 
   const stageDampRef = useRef({ left: 600, top: 90, width: 720, height: 640 });
   const stageInitializedRef = useRef(false);
@@ -222,16 +234,24 @@ function CheckpointStackWorld({ debugMode }: { debugMode: boolean }) {
     }
 
     if (penRef.current) {
-      const jitterX = Math.sin(steppedTime * 11.3) * 0.007;
+      const jitterX = Math.sin(steppedTime * 11.3) * 0.006;
       const jitterY = Math.cos(steppedTime * 13.7) * 0.005;
 
       if (activeIndex === 0) {
-        const ang = localProgress * Math.PI * 1.5;
-        penRef.current.position.set(
-          Math.cos(ang) * 1.15 + jitterX,
-          0.3 + Math.sin(localProgress * Math.PI) * 0.1 + jitterY,
-          Math.sin(ang) * 0.55
-        );
+        if (heroSheetRuntime.underlineActive) {
+          // Momentarily glide nib to draw the red underline stroke under "Undoes", then park right
+          const uT = heroSheetRuntime.underlineProgress;
+          const xDraw = lerpNum(-1.34, -1.34 + heroSheetRuntime.undoesWidth, uT);
+          penRef.current.position.set(xDraw + jitterX, 0.25 + jitterY, -0.25);
+        } else {
+          // Rest pen cleanly to the right of the sheet (outside sheet text/controls bounds)
+          const moveT = clamp01((localProgress - 0.55) / 0.45);
+          penRef.current.position.set(
+            lerpNum(2.08, 1.38, moveT) + jitterX,
+            lerpNum(0.26, 0.34, moveT) + jitterY,
+            lerpNum(0.18, 0.08, moveT)
+          );
+        }
         penRef.current.visible = true;
       } else if (activeIndex === 1) {
         penRef.current.position.set(
@@ -444,15 +464,30 @@ function CheckpointStackWorld({ debugMode }: { debugMode: boolean }) {
       if (activeIndex === 6) fanT = easedProgress;
       else if (activeIndex === 7) fanT = 1 - easedProgress;
 
+      // In Shot 01, step stack edges visibly beneath bottom-right of top sheet
+      const shot01StepT =
+        activeIndex === 0 ? 1 - clamp01((localProgress - 0.45) / 0.45) : 0;
+
       stackGroupRef.current.children.forEach((child, idx) => {
         const offset = idx - 2;
-        const spreadX = offset * 0.84 * fanT;
-        const spreadZ = Math.abs(offset) * 0.14 * fanT;
+        const depthStep = 4 - idx;
+        const spreadX = offset * 0.84 * fanT + depthStep * 0.065 * shot01StepT;
+        const spreadZ = Math.abs(offset) * 0.14 * fanT + depthStep * 0.055 * shot01StepT;
         const restY = -0.14 + idx * 0.028;
         const fanY = -0.02 + idx * 0.018;
         child.position.set(spreadX, lerpNum(restY, fanY, fanT), spreadZ);
         child.rotation.set(0, -offset * 0.18 * fanT + (1 - fanT) * (offset * 0.012), 0);
       });
+    }
+
+    // Shot 01 subtle -6 deg yaw on subject group easing smoothly to 0 before Shot 02
+    if (subjectGroupRef.current) {
+      if (activeIndex === 0) {
+        const yawBlend = clamp01((localProgress - 0.45) / 0.45);
+        subjectGroupRef.current.rotation.y = lerpNum(-0.1047, 0, yawBlend);
+      } else {
+        subjectGroupRef.current.rotation.y = 0;
+      }
     }
 
     // --- 2. Measure Subject Box3 & Fit Camera Projection Strictly Into Active [data-stage] ---
@@ -564,8 +599,102 @@ function CheckpointStackWorld({ debugMode }: { debugMode: boolean }) {
 
       const shiftX = fittedCx - stageCx;
       const shiftY = fittedCy - stageCy;
-      camera.setViewOffset(size.width, size.height, shiftX, shiftY, size.width, size.height);
+
+      // In Shot 01 (localProgress <= 0.45), bypass [data-stage] offset/shrink so the top sheet frames at ~60% viewport width
+      const stageBlend = activeIndex === 0 ? clamp01((localProgress - 0.45) / 0.5) : 1.0;
+
+      if (stageBlend < 0.999) {
+        const blendedScale = lerpNum(1.0, fitScaleRef.current, stageBlend);
+        camera.position.copy(targetRef.current).addScaledVector(scratchDir, blendedScale);
+        camera.lookAt(targetRef.current);
+        camera.updateMatrixWorld();
+        camera.updateProjectionMatrix();
+        camera.setViewOffset(
+          size.width,
+          size.height,
+          shiftX * stageBlend,
+          shiftY * stageBlend,
+          size.width,
+          size.height
+        );
+      } else {
+        camera.setViewOffset(size.width, size.height, shiftX, shiftY, size.width, size.height);
+      }
       camera.updateProjectionMatrix();
+    }
+
+    // Expose Shot 01 projected text/controls vs pen & stack-edge bounding rects/quads for Playwright acceptance
+    if (activeIndex === 0 && activeSheetGroupRef.current && penRef.current) {
+      activeSheetGroupRef.current.updateMatrixWorld(true);
+      const m = activeSheetGroupRef.current.matrixWorld;
+      const projectPt = (pt: THREE.Vector3): [number, number] => {
+        pt.project(camera);
+        return [(pt.x * 0.5 + 0.5) * size.width, (-pt.y * 0.5 + 0.5) * size.height];
+      };
+      const projectQuad = (mat: THREE.Matrix4, pts: [number, number, number][]): [number, number][] =>
+        pts.map(([qx, qy, qz]) => projectPt(worldBoxPt.set(qx, qy, qz).applyMatrix4(mat)));
+
+      heroInnerBox.makeEmpty();
+      const innerCorners: [number, number, number][] = [
+        [-1.36, 0.015, -0.88],
+        [1.36, 0.015, -0.88],
+        [1.36, 0.02, 0.9],
+        [-1.36, 0.02, 0.9],
+      ];
+      for (const [cx, cy, cz] of innerCorners) {
+        worldBoxPt.set(cx, cy, cz).applyMatrix4(m);
+        heroInnerBox.expandByPoint(worldBoxPt);
+      }
+      penWorldBox.setFromObject(penRef.current);
+
+      const sy = subjectGroupRef.current ? subjectGroupRef.current.matrixWorld : m;
+      const stackRightPts: [number, number, number][] = [
+        [1.61, -0.02, -0.95],
+        [1.86, -0.02, -0.85],
+        [1.86, -0.02, 1.28],
+        [1.61, -0.02, 1.08],
+      ];
+      const stackBottomPts: [number, number, number][] = [
+        [-1.55, -0.02, 1.085],
+        [1.86, -0.02, 1.085],
+        [1.86, -0.02, 1.295],
+        [-1.34, -0.02, 1.295],
+      ];
+
+      stackEdgeBoxA.makeEmpty();
+      for (const [sx, _, sz] of stackRightPts) {
+        stackEdgeBoxA.expandByPoint(worldBoxPt.set(sx, _, sz).applyMatrix4(sy));
+      }
+      stackEdgeBoxB.makeEmpty();
+      for (const [sx, _, sz] of stackBottomPts) {
+        stackEdgeBoxB.expandByPoint(worldBoxPt.set(sx, _, sz).applyMatrix4(sy));
+      }
+
+      const sheetFullBox = new THREE.Box3().setFromObject(activeSheetMeshRef.current!);
+      const win = window as unknown as {
+        __APEX_HERO_SHEET_BOUNDS__?: {
+          sheetRect: ProjectedRect;
+          textAndControlsRect: ProjectedRect;
+          textAndControlsQuad: [number, number][];
+          penRect: ProjectedRect;
+          stackRightEdgeRect: ProjectedRect;
+          stackRightEdgeQuad: [number, number][];
+          stackBottomEdgeRect: ProjectedRect;
+          stackBottomEdgeQuad: [number, number][];
+          angleDeg: number;
+        };
+      };
+      win.__APEX_HERO_SHEET_BOUNDS__ = {
+        sheetRect: projectBoxToScreen(sheetFullBox, camera, size.width, size.height, scratchVec),
+        textAndControlsRect: projectBoxToScreen(heroInnerBox, camera, size.width, size.height, scratchVec),
+        textAndControlsQuad: projectQuad(m, innerCorners),
+        penRect: projectBoxToScreen(penWorldBox, camera, size.width, size.height, scratchVec),
+        stackRightEdgeRect: projectBoxToScreen(stackEdgeBoxA, camera, size.width, size.height, scratchVec),
+        stackRightEdgeQuad: projectQuad(sy, stackRightPts),
+        stackBottomEdgeRect: projectBoxToScreen(stackEdgeBoxB, camera, size.width, size.height, scratchVec),
+        stackBottomEdgeQuad: projectQuad(sy, stackBottomPts),
+        angleDeg: heroSheetRuntime.angleDeg,
+      };
     }
 
     // --- 3. ?debug=1 Live Overlap Guard (Projected Subject Box3 vs All Visible [data-card] Rects) ---
@@ -583,6 +712,9 @@ function CheckpointStackWorld({ debugMode }: { debugMode: boolean }) {
       let anyOverlap = false;
 
       cardEls.forEach((el) => {
+        if (el.closest("[aria-hidden='true']")) return;
+        const cs = getComputedStyle(el);
+        if (cs.opacity === "0" || cs.visibility === "hidden") return;
         const r = el.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= size.height) return;
         hitRects.push({
@@ -681,10 +813,11 @@ function CheckpointStackWorld({ debugMode }: { debugMode: boolean }) {
           <lineSegments geometry={sheetEdgesGeo} material={wobbleOutlineMat} />
         </group>
 
-        {/* Primary Active Top Sheet (renders uBleed in Shot 05, tears & drops in Shot 06) */}
+        {/* Primary Active Top Sheet (renders Shot 01 Hero Surface, Shot 05 uBleed, tears in Shot 06) */}
         <group ref={activeSheetGroupRef} position={[0, 0.03, 0]}>
           <mesh ref={activeSheetMeshRef} geometry={sheetGeo} material={activePaperMat} />
           <lineSegments ref={activeOutlineRef} geometry={sheetEdgesGeo} material={wobbleOutlineMat} />
+          <HeroSheetSurface sheetGroupRef={activeSheetGroupRef} onReady={onHeroReady ?? (() => {})} />
         </group>
 
         {/* Pen Draw-On Perimeter & DAG Spine Line */}
@@ -747,7 +880,7 @@ function CheckpointStackWorld({ debugMode }: { debugMode: boolean }) {
   );
 }
 
-export default function CheckpointCanvas() {
+export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => void }) {
   const [dpr, setDpr] = useState(1.5);
   const [hidden, setHidden] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
@@ -775,7 +908,7 @@ export default function CheckpointCanvas() {
         <Canvas
           dpr={[1, Math.min(1.75, dpr)]}
           frameloop={hidden ? "never" : "always"}
-          camera={{ position: [1.8, 3.6, 5.8], fov: 38, near: 0.1, far: 50 }}
+          camera={{ position: [0.34, 5.28, 1.16], fov: 38, near: 0.1, far: 50 }}
           gl={{
             antialias: true,
             powerPreference: "high-performance",
@@ -786,7 +919,7 @@ export default function CheckpointCanvas() {
             onDecline={() => setDpr(1.1)}
             onIncline={() => setDpr(1.65)}
           />
-          <CheckpointStackWorld debugMode={debugMode} />
+          <CheckpointStackWorld debugMode={debugMode} onHeroReady={onHeroReady} />
         </Canvas>
       </div>
 

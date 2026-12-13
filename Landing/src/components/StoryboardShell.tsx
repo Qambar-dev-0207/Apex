@@ -54,9 +54,11 @@ export default function StoryboardShell({ heroSlot }: { heroSlot: React.ReactNod
   const [desktopStatic, setDesktopStatic] = useState(false);
   const [canvasReady, setCanvasReady] = useState(false);
   const [mounted3D, setMounted3D] = useState(false);
+  const [hero3DReady, setHero3DReady] = useState(false);
   const [nativeScrollActive, setNativeScrollActive] = useState(false);
 
   const isStatic = manualReduce || desktopStatic;
+  const hero3DActive = !isStatic && !nativeScrollActive && mounted3D && hero3DReady;
 
   useEffect(() => {
     const evaluate = () => {
@@ -78,6 +80,7 @@ export default function StoryboardShell({ heroSlot }: { heroSlot: React.ReactNod
         requestAnimationFrame(() => setCanvasReady(true));
       } else {
         setMounted3D(false);
+        setHero3DReady(false);
       }
     };
 
@@ -153,7 +156,7 @@ export default function StoryboardShell({ heroSlot }: { heroSlot: React.ReactNod
       {mounted3D && !isStatic && (
         <>
           <SmoothScrollEngine runwayId="storyboard-runway" />
-          <CheckpointScene3D />
+          <CheckpointScene3D onHeroReady={() => setHero3DReady(true)} />
           <PenNibCursor />
         </>
       )}
@@ -168,9 +171,9 @@ export default function StoryboardShell({ heroSlot }: { heroSlot: React.ReactNod
       <main
         id="storyboard-runway"
         data-static-mode={isStatic ? "true" : "false"}
-        className="relative w-full"
+        className="relative w-full pointer-events-none"
       >
-        <StoryboardShots isStatic={isStatic} heroSlot={heroSlot} />
+        <StoryboardShots isStatic={isStatic} hero3DActive={hero3DActive} heroSlot={heroSlot} />
       </main>
     </div>
   );

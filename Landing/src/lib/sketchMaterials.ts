@@ -231,3 +231,86 @@ export function createWobblyInkMaterial(
     `,
   });
 }
+
+/**
+ * Custom derived MeshBasicMaterial for Troika SDF <Text> on the Shot 01 top sheet.
+ * Reveals characters left-to-right along the baseline using an ink-absorption noise threshold
+ * driven purely by uReveal (0..1.25).
+ */
+export function createInkTextRevealMaterial(
+  colorHex: string,
+  xMin = 0.0,
+  xMax = 2.6
+): THREE.MeshBasicMaterial {
+  const mat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    toneMapped: false,
+  });
+
+  const uniforms = {
+    uReveal: { value: 0.0 },
+    uXMin: { value: xMin },
+    uXMax: { value: xMax },
+  };
+  mat.userData.revealUniforms = uniforms;
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uReveal = uniforms.uReveal;
+    shader.uniforms.uXMin = uniforms.uXMin;
+    shader.uniforms.uXMax = uniforms.uXMax;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        varying vec2 vSheetTextXY;`
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        vSheetTextXY = position.xy;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        uniform float uReveal;
+        uniform float uXMin;
+        uniform float uXMax;
+        varying vec2 vSheetTextXY;
+
+        float inkTextHash(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.5);
+          return fract(p.x * p.y);
+        }
+
+        float inkTextNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = inkTextHash(i);
+          float b = inkTextHash(i + vec2(1.0, 0.0));
+          float c = inkTextHash(i + vec2(0.0, 1.0));
+          float d = inkTextHash(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }`
+      )
+      .replace(
+        "#include <dithering_fragment>",
+        `
+        float xRange = max(0.05, uXMax - uXMin);
+        float xNorm = clamp((vSheetTextXY.x - uXMin) / xRange, 0.0, 1.0);
+        float soakNoise = (inkTextNoise(vSheetTextXY * 26.0) - 0.5) * 0.16;
+        float front = xNorm + soakNoise;
+        float revealAlpha = 1.0 - smoothstep(uReveal - 0.09, uReveal + 0.03, front);
+        if (uReveal >= 1.18) revealAlpha = 1.0;
+        gl_FragColor.a *= revealAlpha;
+        #include <dithering_fragment>`
+      );
+  };
+
+  return mat;
+}

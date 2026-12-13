@@ -32,9 +32,11 @@ const TERMINAL_TABS = [
 
 export default function StoryboardShots({
   isStatic = false,
+  hero3DActive = false,
   heroSlot,
 }: {
   isStatic?: boolean;
+  hero3DActive?: boolean;
   heroSlot: React.ReactNode;
 }) {
   const checkpointCounterRef = useRef<HTMLSpanElement>(null);
@@ -89,9 +91,9 @@ export default function StoryboardShots({
   };
 
   return (
-    <div className="relative z-10 w-full">
-      {/* SHOT 01: COLD OPEN (100vh, Server-rendered LCP HTML headline + CTAs + install command) */}
-      <ShotFrame shot={SHOTS[0]} isFirst isStatic={isStatic}>
+    <div className="relative z-10 w-full pointer-events-none">
+      {/* SHOT 01: COLD OPEN (100vh, Server-rendered fallback HTML crossfades to 3D Top Sheet) */}
+      <ShotFrame shot={SHOTS[0]} isFirst isStatic={isStatic} hero3DActive={hero3DActive}>
         {heroSlot}
       </ShotFrame>
 

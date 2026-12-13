@@ -10,6 +10,7 @@ interface ShotFrameProps {
   shot: ShotSpec;
   isFirst?: boolean;
   isStatic?: boolean;
+  hero3DActive?: boolean;
   children: React.ReactNode;
 }
 
@@ -17,6 +18,7 @@ export default function ShotFrame({
   shot,
   isFirst = false,
   isStatic = false,
+  hero3DActive = false,
   children,
 }: ShotFrameProps) {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -26,6 +28,7 @@ export default function ShotFrame({
   const [arrowVisible, setArrowVisible] = useState(isFirst);
 
   useEffect(() => {
+    if (window.innerWidth < 768) return;
     registerStageElement(shot.index, stageRef.current);
     return () => registerStageElement(shot.index, null);
   }, [shot.index]);
@@ -95,7 +98,7 @@ export default function ShotFrame({
         ["--shot-vh" as string]: `${shot.vh}vh`,
         scrollMarginTop: "56px",
       }}
-      className="shot-section-frame relative w-full overflow-clip"
+      className="shot-section-frame relative w-full overflow-clip pointer-events-none"
     >
       {shot.navId && <span id={shot.navId} className="sr-only" aria-hidden="true" />}
 
@@ -215,9 +218,11 @@ export default function ShotFrame({
               </div>
             </div>
 
-            {/* Card Column (strictly below stage <1024px, opposing column >=1024px) */}
+            {/* Card Column (crossfades to 0 in Shot 01 once 3D Hero Sheet is ready; sr-only h1/p stays in DOM) */}
             <div
               className={`order-2 min-w-0 w-full flex ${
+                hero3DActive && isFirst ? "pointer-events-none" : "pointer-events-auto"
+              } ${
                 isStageTop || isStageCenter
                   ? "justify-center"
                   : isStageLeft
@@ -225,7 +230,33 @@ export default function ShotFrame({
                   : "lg:col-span-5 lg:order-1 lg:justify-start"
               }`}
             >
-              {children}
+              {isFirst ? (
+                <>
+                  <div
+                    data-hero-fallback-wrapper
+                    aria-hidden={hero3DActive ? "true" : undefined}
+                    inert={hero3DActive ? true : undefined}
+                    style={{ transitionDuration: "300ms" }}
+                    className={`w-full transition-opacity ${
+                      hero3DActive ? "opacity-0 pointer-events-none" : "opacity-100"
+                    }`}
+                  >
+                    {children}
+                  </div>
+                  {hero3DActive && (
+                    <div className="sr-only">
+                      <h1>
+                        Checks its work.
+                        <br />
+                        Undoes its mistakes.
+                      </h1>
+                      <p>{shot.subline}</p>
+                    </div>
+                  )}
+                </>
+              ) : (
+                children
+              )}
             </div>
           </div>
 
