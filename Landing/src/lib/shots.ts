@@ -2,12 +2,15 @@ export type ShotEaseName = "linear" | "outCubic" | "inOutCubic" | "outExpo";
 
 export type InkSemanticState = "planned" | "committed" | "failed" | "restored";
 
+export type ShotStagePlacement = "left" | "right" | "center" | "top";
+
 export interface ShotSpec {
   index: number;
   id: string;
   code: string;
   title: string;
   vh: number;
+  stage: ShotStagePlacement;
   start: number;
   end: number;
   navId?: string;
@@ -50,6 +53,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "01",
     title: "COLD OPEN",
     vh: 100,
+    stage: "right",
     cameraMoveLabel: "WIDE LOCK — ESTABLISH",
     cameraStart: [1.8, 3.6, 5.8],
     cameraEnd: [1.2, 3.2, 5.2],
@@ -70,6 +74,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "02",
     title: "PLAN",
     vh: 120,
+    stage: "right",
     navId: "how-it-works",
     navLabel: "How it works",
     cameraMoveLabel: "TILT DOWN +32 DEG",
@@ -92,6 +97,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "03",
     title: "SNAPSHOT",
     vh: 120,
+    stage: "left",
     cameraMoveLabel: "PUSH IN 2s",
     cameraStart: [0.0, 5.4, 2.3],
     cameraEnd: [-2.1, 2.3, 3.2],
@@ -112,6 +118,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "04",
     title: "RUN",
     vh: 120,
+    stage: "right",
     navId: "models",
     navLabel: "Models & Data",
     cameraMoveLabel: "TRACK RIGHT + LIFT",
@@ -134,6 +141,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "05",
     title: "FAILURE",
     vh: 80,
+    stage: "left",
     cameraMoveLabel: "SMASH CUT (2F SHAKE)",
     cameraStart: [1.9, 2.4, 3.8],
     cameraEnd: [0.85, 2.0, 2.35],
@@ -154,6 +162,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "06",
     title: "REWIND",
     vh: 200,
+    stage: "right",
     navId: "recovery",
     navLabel: "Recovery",
     cameraMoveLabel: "DOLLY BACK 3s",
@@ -176,6 +185,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "07",
     title: "EVIDENCE",
     vh: 120,
+    stage: "right",
     navId: "evidence",
     navLabel: "Evidence",
     cameraMoveLabel: "OVERHEAD FAN OUT",
@@ -198,6 +208,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "08",
     title: "END CARD",
     vh: 100,
+    stage: "right",
     navId: "get-started",
     navLabel: "Get started",
     cameraMoveLabel: "SETTLE DESK — CREDITS",

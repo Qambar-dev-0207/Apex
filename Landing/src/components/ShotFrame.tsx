@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { scrollStore, subscribeScroll } from "../lib/scrollStore";
+import { registerStageElement } from "../lib/stageStore";
 import { ShotSpec } from "../lib/shots";
 import StaticShotArtwork from "./StaticShotArtwork";
 
@@ -19,17 +20,21 @@ export default function ShotFrame({
   children,
 }: ShotFrameProps) {
   const frameRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const [entered, setEntered] = useState(isFirst || isStatic);
   const [instant, setInstant] = useState(isFirst || isStatic);
   const [arrowVisible, setArrowVisible] = useState(isFirst);
 
   useEffect(() => {
-    // Shot 01 renders immediately at initial paint without observer/timer overhead
+    registerStageElement(shot.index, stageRef.current);
+    return () => registerStageElement(shot.index, null);
+  }, [shot.index]);
+
+  useEffect(() => {
     if (isFirst) return;
     const el = frameRef.current;
     if (!el) return;
 
-    // Velocity-driven instant jump rule for fast scrolling
     const unsub = subscribeScroll((_p, _v, activeIdx) => {
       if (activeIdx === shot.index) {
         const fast = scrollStore.isHighVelocity;
@@ -58,7 +63,6 @@ export default function ShotFrame({
     };
   }, [shot.index, isFirst]);
 
-  // Camera-move hand-drawn arrow appears on shot start then gently recedes
   useEffect(() => {
     if (isFirst || !arrowVisible) return;
     const timer = setTimeout(() => {
@@ -75,8 +79,12 @@ export default function ShotFrame({
       : "stroke-[#111111]";
 
   const strokeDash = shot.semantic === "planned" ? "6 5" : undefined;
-
   const isTall = !isStatic && shot.vh > 100;
+
+  // Deterministic two-column CSS Grid on >=1024px; stage-on-top (~46svh) + card below on <1024px
+  const isStageLeft = shot.stage === "left";
+  const isStageCenter = shot.stage === "center";
+  const isStageTop = shot.stage === "top";
 
   return (
     <section
@@ -89,7 +97,6 @@ export default function ShotFrame({
       }}
       className="shot-section-frame relative w-full overflow-clip"
     >
-      {/* Preserved Nav Anchor ID if mapped */}
       {shot.navId && <span id={shot.navId} className="sr-only" aria-hidden="true" />}
 
       <div
@@ -98,12 +105,11 @@ export default function ShotFrame({
         data-frame-instant={instant || isStatic ? "true" : "false"}
         className={`shot-inner-frame ${
           isTall
-            ? "md:sticky md:top-14 md:h-[calc(100vh-3.5rem)]"
-            : "h-full"
-        } studio-container flex flex-col justify-between py-4 md:py-5 pb-12`}
+            ? "lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)]"
+            : "min-h-full"
+        } studio-container flex flex-col justify-between py-3 md:py-4 pb-10`}
       >
-        {/* Viewfinder Outer Frame + Crop Marks */}
-        <div className="relative flex-1 flex flex-col justify-between p-4 sm:p-8 min-h-0">
+        <div className="relative flex-1 flex flex-col justify-between p-3 sm:p-6 min-h-0">
           {/* Animated Draw-On SVG Border Frame */}
           <svg
             aria-hidden="true"
@@ -126,31 +132,31 @@ export default function ShotFrame({
           {/* Viewfinder Corner Crop Marks */}
           <span
             aria-hidden="true"
-            className={`pointer-events-none absolute -top-1.5 -left-1.5 w-4 h-4 border-t-2 border-l-2 ${
+            className={`pointer-events-none absolute -top-1 -left-1 w-4 h-4 border-t-2 border-l-2 ${
               shot.semantic === "failed" ? "border-[#B91C2E]" : "border-[#111111]"
             }`}
           />
           <span
             aria-hidden="true"
-            className={`pointer-events-none absolute -top-1.5 -right-1.5 w-4 h-4 border-t-2 border-r-2 ${
+            className={`pointer-events-none absolute -top-1 -right-1 w-4 h-4 border-t-2 border-r-2 ${
               shot.semantic === "failed" ? "border-[#B91C2E]" : "border-[#111111]"
             }`}
           />
           <span
             aria-hidden="true"
-            className={`pointer-events-none absolute -bottom-1.5 -left-1.5 w-4 h-4 border-b-2 border-l-2 ${
+            className={`pointer-events-none absolute -bottom-1 -left-1 w-4 h-4 border-b-2 border-l-2 ${
               shot.semantic === "failed" ? "border-[#B91C2E]" : "border-[#111111]"
             }`}
           />
           <span
             aria-hidden="true"
-            className={`pointer-events-none absolute -bottom-1.5 -right-1.5 w-4 h-4 border-b-2 border-r-2 ${
+            className={`pointer-events-none absolute -bottom-1 -right-1 w-4 h-4 border-b-2 border-r-2 ${
               shot.semantic === "failed" ? "border-[#B91C2E]" : "border-[#111111]"
             }`}
           />
 
-          {/* Top Frame Bar: Shot Slug + Transient Camera-Move Arrow */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Top Frame Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div className="font-mono-label text-[11px] uppercase tracking-wider text-[#525760]">
               SHOT {shot.code} / 08 — {shot.title}
             </div>
@@ -182,16 +188,49 @@ export default function ShotFrame({
             </div>
           </div>
 
-          {/* Shot Content Zone (<= 30% occupied on 3D desktop; CSS-pinned static SVG panel in fallback) */}
-          <div className="relative z-10 my-auto py-4 space-y-4">
-            {children}
-            <div className="static-artwork-slot">
-              <StaticShotArtwork shotIndex={shot.index} />
+          {/* Dedicated Disjoint CSS Grid: [data-stage] & [data-card] never share pixels */}
+          <div
+            className={`relative z-10 flex-1 min-h-0 my-2 grid grid-cols-1 gap-4 lg:gap-8 items-center ${
+              isStageTop || isStageCenter
+                ? "lg:grid-cols-1"
+                : "lg:grid-cols-12"
+            }`}
+          >
+            {/* 3D/SVG Dedicated Stage Cell (always on top below 1024px, left or right >= 1024px) */}
+            <div
+              ref={stageRef}
+              data-stage
+              data-stage-shot={shot.index}
+              aria-hidden="true"
+              className={`order-1 h-[36svh] min-h-[180px] max-h-[46svh] w-full flex items-center justify-center ${
+                isStageTop || isStageCenter
+                  ? "lg:h-[46svh]"
+                  : isStageLeft
+                  ? "lg:col-span-7 lg:order-1 lg:h-full lg:max-h-[70svh]"
+                  : "lg:col-span-7 lg:order-2 lg:h-full lg:max-h-[70svh]"
+              }`}
+            >
+              <div className="static-artwork-slot w-full">
+                <StaticShotArtwork shotIndex={shot.index} />
+              </div>
+            </div>
+
+            {/* Card Column (strictly below stage <1024px, opposing column >=1024px) */}
+            <div
+              className={`order-2 min-w-0 w-full flex ${
+                isStageTop || isStageCenter
+                  ? "justify-center"
+                  : isStageLeft
+                  ? "lg:col-span-5 lg:order-2 lg:justify-end"
+                  : "lg:col-span-5 lg:order-1 lg:justify-start"
+              }`}
+            >
+              {children}
             </div>
           </div>
 
-          {/* Caption Under Frame Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[rgba(17,17,17,0.14)]">
+          {/* Caption Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[rgba(17,17,17,0.14)] shrink-0">
             <span
               className={`font-note text-[18px] leading-none ${
                 shot.semantic === "failed" ? "text-[#B91C2E]" : "text-[#525760]"

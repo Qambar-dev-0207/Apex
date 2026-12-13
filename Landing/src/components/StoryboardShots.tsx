@@ -97,9 +97,9 @@ export default function StoryboardShots({
 
       {/* SHOT 02: PLAN (120vh) */}
       <ShotFrame shot={SHOTS[1]} isStatic={isStatic}>
-        <div className="max-w-[440px] mt-auto paper-veil p-5 space-y-2.5">
+        <div data-card data-card-shot="1" className="w-full max-w-[440px] paper-veil p-4 sm:p-5 space-y-2.5">
           <div className="shot-mask-line">
-            <h2 className="font-display text-[clamp(32px,3.8vw,48px)] text-[#111111]">
+            <h2 className="font-display text-[clamp(28px,3.6vw,48px)] text-[#111111]">
               {SHOTS[1].headline}
             </h2>
           </div>
@@ -111,7 +111,7 @@ export default function StoryboardShots({
 
       {/* SHOT 03: SNAPSHOT (120vh) */}
       <ShotFrame shot={SHOTS[2]} isStatic={isStatic}>
-        <div className="max-w-[440px] ml-auto paper-veil p-5 space-y-2.5">
+        <div data-card data-card-shot="2" className="w-full max-w-[440px] paper-veil p-4 sm:p-5 space-y-2.5">
           <span
             ref={checkpointCounterRef}
             className="inline-block font-mono-label text-[11px] uppercase px-2 py-0.5 border border-[#111111] text-[#111111]"
@@ -119,7 +119,7 @@ export default function StoryboardShots({
             CHECKPOINT 01 / 04
           </span>
           <div className="shot-mask-line">
-            <h2 className="font-display text-[clamp(32px,3.8vw,48px)] text-[#111111]">
+            <h2 className="font-display text-[clamp(28px,3.6vw,48px)] text-[#111111]">
               {SHOTS[2].headline}
             </h2>
           </div>
@@ -131,8 +131,8 @@ export default function StoryboardShots({
 
       {/* SHOT 04: RUN (120vh) */}
       <ShotFrame shot={SHOTS[3]} isStatic={isStatic}>
-        <div className="max-w-[460px] paper-veil p-5 space-y-3">
-          <div className="flex items-center gap-4 font-mono-label text-[11px] uppercase">
+        <div data-card data-card-shot="3" className="w-full max-w-[460px] paper-veil p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center gap-2 font-mono-label text-[11px] uppercase">
             <span className="border border-[#111111] px-2 py-0.5 text-[#111111]">
               LOCAL — ON DESK
             </span>
@@ -141,7 +141,7 @@ export default function StoryboardShots({
             </span>
           </div>
           <div className="shot-mask-line">
-            <h2 className="font-display text-[clamp(32px,3.8vw,48px)] text-[#111111]">
+            <h2 className="font-display text-[clamp(28px,3.6vw,48px)] text-[#111111]">
               {SHOTS[3].headline}
             </h2>
           </div>
@@ -153,9 +153,9 @@ export default function StoryboardShots({
 
       {/* SHOT 05: FAILURE (80vh smash cut) */}
       <ShotFrame shot={SHOTS[4]} isStatic={isStatic}>
-        <div className="max-w-[440px] ml-auto paper-veil border-[#B91C2E] p-5 space-y-2.5">
+        <div data-card data-card-shot="4" className="w-full max-w-[440px] paper-veil border-[#B91C2E] p-4 sm:p-5 space-y-2.5">
           <div className="shot-mask-line">
-            <h2 className="font-display text-[clamp(34px,4vw,50px)] text-[#B91C2E]">
+            <h2 className="font-display text-[clamp(30px,3.8vw,50px)] text-[#B91C2E]">
               {SHOTS[4].headline}
             </h2>
           </div>
@@ -167,22 +167,22 @@ export default function StoryboardShots({
 
       {/* SHOT 06: REWIND (200vh signature moment — bidirectional scroll rollback) */}
       <ShotFrame shot={SHOTS[5]} isStatic={isStatic}>
-        <div className="max-w-[540px] paper-veil p-5 sm:p-6 space-y-4">
-          <h2 className="font-display text-[clamp(34px,4vw,52px)] text-[#111111]">
+        <div data-card data-card-shot="5" className="w-full max-w-[540px] paper-veil p-4 sm:p-5 space-y-3">
+          <h2 className="font-display text-[clamp(28px,3.6vw,50px)] text-[#111111]">
             {SHOTS[5].headline}
           </h2>
           <p className="font-prose text-[13px] text-[#33373E]">{SHOTS[5].subline}</p>
 
           <div
             ref={revertContainerRef}
-            className="border border-[rgba(17,17,17,0.2)] bg-[#F4F1EA] divide-y divide-[rgba(17,17,17,0.1)] font-terminal text-[11.5px]"
+            className="border border-[rgba(17,17,17,0.2)] bg-[#F4F1EA] divide-y divide-[rgba(17,17,17,0.1)] font-terminal text-[11px] sm:text-[11.5px]"
           >
             {REVERT_LINES.map((line, i) => (
               <div
                 key={line}
                 data-revert-idx={i}
                 data-state={i === 0 ? "active" : "pending"}
-                className="px-3 py-2 transition-colors data-[state=active]:bg-[#111111] data-[state=active]:text-[#F4F1EA] data-[state=passed]:text-[#33373E] data-[state=pending]:text-[#525760]"
+                className="px-2.5 py-1.5 transition-colors data-[state=active]:bg-[#111111] data-[state=active]:text-[#F4F1EA] data-[state=passed]:text-[#33373E] data-[state=pending]:text-[#525760]"
               >
                 {line}
               </div>
@@ -197,9 +197,9 @@ export default function StoryboardShots({
 
       {/* SHOT 07: EVIDENCE (120vh notebook strips) */}
       <ShotFrame shot={SHOTS[6]} isStatic={isStatic}>
-        <div className="max-w-[680px] paper-veil p-5 sm:p-6 space-y-4">
+        <div data-card data-card-shot="6" className="w-full max-w-[560px] paper-veil p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-[clamp(30px,3.6vw,46px)] text-[#111111]">
+            <h2 className="font-display text-[clamp(26px,3.2vw,42px)] text-[#111111]">
               {SHOTS[6].headline}
             </h2>
             <a
@@ -219,12 +219,12 @@ export default function StoryboardShots({
             {EVIDENCE_SHEETS.map((row) => (
               <div
                 key={row.id}
-                className="py-2 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4"
+                className="py-1.5 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-3"
               >
-                <span className="font-mono-label text-[12px] font-semibold text-[#111111] shrink-0">
+                <span className="font-mono-label text-[11.5px] font-semibold text-[#111111] shrink-0">
                   {row.metric}
                 </span>
-                <span className="font-mono-label text-[11px] text-[#525760]">
+                <span className="font-mono-label text-[10.5px] text-[#525760]">
                   {row.caveat}
                 </span>
               </div>
@@ -235,7 +235,7 @@ export default function StoryboardShots({
 
       {/* SHOT 08: END CARD + TERMINAL SLIP + FILM CREDITS FOOTER (100vh) */}
       <ShotFrame shot={SHOTS[7]} isStatic={isStatic}>
-        <div className="max-w-[620px] paper-veil p-5 sm:p-7 pb-12 md:pb-7 space-y-5">
+        <div data-card data-card-shot="7" className="w-full max-w-[560px] paper-veil p-4 sm:p-6 pb-8 md:pb-6 space-y-4">
           <div>
             <h2 className="font-display text-[clamp(34px,4vw,52px)] text-[#111111] mb-2">
               {SHOTS[7].headline}

@@ -5,7 +5,12 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import { damp, damp3 } from "maath/easing";
 import * as THREE from "three";
-import { getEffectiveProgress } from "../lib/scrollStore";
+import { getEffectiveProgress, scrollStore } from "../lib/scrollStore";
+import { getStageRect } from "../lib/stageStore";
+
+function scrollStoreDebugActive(): boolean {
+  return scrollStore.debugOverride !== null;
+}
 import { clamp01, getShotState, lerpNum } from "../lib/shots";
 import {
   createSketchNodeMaterial,
@@ -15,11 +20,82 @@ import {
 
 const NODE_X = [-1.05, -0.52, 0.0, 0.52, 1.05] as const;
 
-function CheckpointStackWorld() {
-  const { camera } = useThree();
+interface ProjectedRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+function projectBoxToScreen(
+  box: THREE.Box3,
+  camera: THREE.Camera,
+  vw: number,
+  vh: number,
+  scratchVec: THREE.Vector3
+): ProjectedRect {
+  const { min, max } = box;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (let ix = 0; ix < 2; ix++) {
+    const x = ix === 0 ? min.x : max.x;
+    for (let iy = 0; iy < 2; iy++) {
+      const y = iy === 0 ? min.y : max.y;
+      for (let iz = 0; iz < 2; iz++) {
+        const z = iz === 0 ? min.z : max.z;
+        scratchVec.set(x, y, z).project(camera);
+        const sx = (scratchVec.x * 0.5 + 0.5) * vw;
+        const sy = (-scratchVec.y * 0.5 + 0.5) * vh;
+        if (sx < minX) minX = sx;
+        if (sx > maxX) maxX = sx;
+        if (sy < minY) minY = sy;
+        if (sy > maxY) maxY = sy;
+      }
+    }
+  }
+
+  return {
+    left: minX,
+    top: minY,
+    right: maxX,
+    bottom: maxY,
+    width: Math.max(0, maxX - minX),
+    height: Math.max(0, maxY - minY),
+  };
+}
+
+function rectsIntersect(a: ProjectedRect, b: DOMRect): boolean {
+  const tol = 1.5; // sub-pixel tolerance
+  return (
+    a.left < b.right - tol &&
+    a.right > b.left + tol &&
+    a.top < b.bottom - tol &&
+    a.bottom > b.top + tol
+  );
+}
+
+function CheckpointStackWorld({ debugMode }: { debugMode: boolean }) {
+  const { size } = useThree();
   const targetRef = useRef(new THREE.Vector3(0.2, 0.1, 0));
+  const baseCamRef = useRef(new THREE.Vector3(1.8, 3.6, 5.8));
   const desiredCam = useRef(new THREE.Vector3(1.8, 3.6, 5.8));
   const desiredTarget = useRef(new THREE.Vector3(0.3, 0.1, 0));
+
+  const stageDampRef = useRef({ left: 600, top: 90, width: 720, height: 640 });
+  const stageInitializedRef = useRef(false);
+  const lastSizeRef = useRef({ w: 0, h: 0 });
+  const fitScaleRef = useRef(1.0);
+  const lastLoggedOverlapRef = useRef(false);
+
+  const scratchBox = useMemo(() => new THREE.Box3(), []);
+  const childBox = useMemo(() => new THREE.Box3(), []);
+  const scratchVec = useMemo(() => new THREE.Vector3(), []);
+  const scratchDir = useMemo(() => new THREE.Vector3(), []);
 
   // Shared lightweight procedural geometries
   const sheetGeo = useMemo(() => new THREE.BoxGeometry(3.2, 0.022, 2.15, 6, 1, 4), []);
@@ -27,7 +103,6 @@ function CheckpointStackWorld() {
   const nodeGeo = useMemo(() => new THREE.BoxGeometry(0.3, 0.24, 0.3, 2, 2, 2), []);
   const nodeEdgesGeo = useMemo(() => new THREE.EdgesGeometry(nodeGeo), [nodeGeo]);
 
-  // Pen stroke polyline object wrapped cleanly via ref for React 19 lint rules
   const penLineObj = useMemo(() => {
     const pts = [
       new THREE.Vector3(-1.35, 0.046, -0.78),
@@ -46,7 +121,6 @@ function CheckpointStackWorld() {
     return new THREE.Line(geo, mat);
   }, []);
 
-  // Materials owned by Three mesh refs (created once)
   const paperMat = useMemo(() => createSketchPaperMaterial({ bleedEnabled: false }), []);
   const activePaperMat = useMemo(() => createSketchPaperMaterial({ bleedEnabled: true }), []);
   const wobbleOutlineMat = useMemo(() => createWobblyInkMaterial("#111111", 0.92), []);
@@ -73,7 +147,8 @@ function CheckpointStackWorld() {
     []
   );
 
-  // Scene node refs (only .current is mutated in useFrame)
+  // Scene refs (all visible subjects live inside subjectGroupRef for Box3 projection fitting)
+  const subjectGroupRef = useRef<THREE.Group>(null);
   const penLineRef = useRef<THREE.Line>(null);
   const activeSheetGroupRef = useRef<THREE.Group>(null);
   const activeSheetMeshRef = useRef<THREE.Mesh>(null);
@@ -118,39 +193,20 @@ function CheckpointStackWorld() {
   ]);
 
   useFrame((state, delta) => {
+    const camera = state.camera;
     const dt = Math.min(delta, 0.05);
     const p = getEffectiveProgress();
     const s = getShotState(p);
     const { activeIndex, localProgress, easedProgress } = s;
 
-    // 8fps stepped time boil (~8Hz discrete steps)
     const steppedTime = Math.floor(state.clock.elapsedTime * 8) / 8;
 
-    // Update stepped wobble uniforms via mesh refs cleanly
     if (activeOutlineRef.current) {
       const mat = activeOutlineRef.current.material as THREE.ShaderMaterial;
       mat.uniforms.uStepTime.value = steppedTime;
     }
 
-    // 1. Damped camera + deterministic Shot 05 2-frame shake impulse
-    desiredCam.current.set(
-      s.cameraPos[0] + s.shakeOffset[0],
-      s.cameraPos[1] + s.shakeOffset[1],
-      s.cameraPos[2] + s.shakeOffset[2]
-    );
-    desiredTarget.current.set(s.cameraTarget[0], s.cameraTarget[1], s.cameraTarget[2]);
-
-    const camDamp = activeIndex === 4 && localProgress < 0.16 ? 0.04 : 0.135;
-    damp3(camera.position, desiredCam.current, camDamp, dt);
-    damp3(targetRef.current, desiredTarget.current, camDamp, dt);
-    camera.lookAt(targetRef.current);
-
-    if (camera instanceof THREE.PerspectiveCamera) {
-      damp(camera, "fov", s.fov, 0.14, dt);
-      camera.updateProjectionMatrix();
-    }
-
-    // 2. Pen draw-on perimeter + 5-node DAG spine
+    // --- 1. Update Subject Geometries Purely From Scroll Progress ---
     let drawCount = 0;
     if (activeIndex === 0) {
       drawCount = Math.round(clamp01(localProgress * 1.4) * 5);
@@ -166,66 +222,61 @@ function CheckpointStackWorld() {
     }
 
     if (penRef.current) {
-      // Micro 8fps hand jitter
       const jitterX = Math.sin(steppedTime * 11.3) * 0.007;
       const jitterY = Math.cos(steppedTime * 13.7) * 0.005;
 
       if (activeIndex === 0) {
         const ang = localProgress * Math.PI * 1.5;
         penRef.current.position.set(
-          Math.cos(ang) * 1.25 + jitterX,
-          0.32 + Math.sin(localProgress * Math.PI) * 0.12 + jitterY,
-          Math.sin(ang) * 0.65
+          Math.cos(ang) * 1.15 + jitterX,
+          0.3 + Math.sin(localProgress * Math.PI) * 0.1 + jitterY,
+          Math.sin(ang) * 0.55
         );
         penRef.current.visible = true;
       } else if (activeIndex === 1) {
         penRef.current.position.set(
           lerpNum(NODE_X[0], NODE_X[4], clamp01(localProgress * 1.2)) + jitterX,
-          0.36 + jitterY,
+          0.34 + jitterY,
           0.08
         );
         penRef.current.visible = true;
       } else if (activeIndex <= 3) {
-        penRef.current.position.set(1.42 + jitterX, 0.45 + jitterY, 0.72);
+        penRef.current.position.set(1.25 + jitterX, 0.4 + jitterY, 0.65);
         penRef.current.visible = true;
       } else {
-        penRef.current.position.set(2.15 + jitterX, 0.25, 0.95);
+        penRef.current.position.set(1.45 + jitterX, 0.25, 0.78);
         penRef.current.visible = activeIndex < 6;
       }
     }
 
-    // 3. Shot 03: Peeling copy sheet cycling smoothly 01..04 into side backup stack
     if (copySheetRef.current) {
       if (activeIndex === 2) {
         const cycle = localProgress * 3.99;
         const frac = cycle - Math.floor(cycle);
-        const peelLift = Math.sin(frac * Math.PI) * 0.58;
+        const peelLift = Math.sin(frac * Math.PI) * 0.48;
+        // Peels upward then slides cleanly BACK INTO the stack beneath the top sheet
+        const outSwing = Math.sin(frac * Math.PI) * 0.65;
         copySheetRef.current.visible = true;
         copySheetRef.current.position.set(
-          lerpNum(0, -1.65, frac),
-          0.045 + peelLift,
-          lerpNum(0, -0.25, frac)
+          -outSwing,
+          0.04 + peelLift - frac * 0.11,
+          lerpNum(0, -0.06, frac)
         );
         copySheetRef.current.rotation.set(
-          0.05 * Math.sin(frac * Math.PI),
-          -0.06 * frac,
-          0.22 * Math.sin(frac * Math.PI)
+          0.04 * Math.sin(frac * Math.PI),
+          -0.04 * frac,
+          0.18 * Math.sin(frac * Math.PI)
         );
-      } else if (activeIndex === 3 || activeIndex === 4) {
-        copySheetRef.current.visible = true;
-        copySheetRef.current.position.set(-1.65, -0.08, -0.25);
-        copySheetRef.current.rotation.set(0, -0.06, 0);
       } else {
         copySheetRef.current.visible = false;
       }
     }
 
-    // 4. Shot 02 -> 06: 5 DAG Nodes (extrude, ink crosshatch black/crimson, cloud tether lift)
     let cloudLift = 0;
     if (activeIndex === 3) {
-      cloudLift = lerpNum(0, 0.92, clamp01(localProgress * 1.35));
+      cloudLift = lerpNum(0, 0.85, clamp01(localProgress * 1.35));
     } else if (activeIndex === 4) {
-      cloudLift = lerpNum(0.92, 0, clamp01(localProgress * 2.8));
+      cloudLift = lerpNum(0.85, 0, clamp01(localProgress * 2.8));
     }
 
     nodeGroupRefs.current.forEach((grp, idx) => {
@@ -315,7 +366,6 @@ function CheckpointStackWorld() {
       }
     });
 
-    // Cloud vertical ink tethers (N2 & N3)
     if (tether1Ref.current) {
       tether1Ref.current.visible = cloudLift > 0.02;
       tether1Ref.current.scale.set(1, Math.max(0.01, cloudLift), 1);
@@ -327,7 +377,6 @@ function CheckpointStackWorld() {
       tether2Ref.current.position.set(NODE_X[2], 0.03 + cloudLift * 0.5, 0);
     }
 
-    // 5. Fragment shader uBleed driven directly from Shot 05 / Shot 06 scroll progress
     if (activeSheetMeshRef.current) {
       const mat = activeSheetMeshRef.current.material as THREE.ShaderMaterial;
       mat.uniforms.uStepTime.value = steppedTime;
@@ -340,7 +389,6 @@ function CheckpointStackWorld() {
       }
     }
 
-    // 6. Shot 06 reversible tear & restore transition
     if (activeSheetGroupRef.current) {
       if (activeIndex === 5) {
         const tearPhase = clamp01(localProgress / 0.44);
@@ -373,9 +421,9 @@ function CheckpointStackWorld() {
         const arcY = Math.sin(smooth * Math.PI) * 0.48;
         restoreSheetRef.current.visible = true;
         restoreSheetRef.current.position.set(
-          lerpNum(-1.55, 0, smooth),
+          lerpNum(-1.45, 0, smooth),
           lerpNum(-0.14, 0.03, smooth) + arcY,
-          lerpNum(-0.22, 0, smooth)
+          lerpNum(-0.2, 0, smooth)
         );
         restoreSheetRef.current.rotation.set(
           0,
@@ -391,7 +439,6 @@ function CheckpointStackWorld() {
       }
     }
 
-    // 7. Archive Stack fan out (Shot 07) & settle back to clean desk (Shot 08)
     if (stackGroupRef.current) {
       let fanT = 0;
       if (activeIndex === 6) fanT = easedProgress;
@@ -407,6 +454,196 @@ function CheckpointStackWorld() {
         child.rotation.set(0, -offset * 0.18 * fanT + (1 - fanT) * (offset * 0.012), 0);
       });
     }
+
+    // --- 2. Measure Subject Box3 & Fit Camera Projection Strictly Into Active [data-stage] ---
+    scratchBox.makeEmpty();
+    if (subjectGroupRef.current) {
+      subjectGroupRef.current.updateMatrixWorld(true);
+      subjectGroupRef.current.children.forEach((child) => {
+        if (!child.visible) return;
+        // Ignore falling torn sheet below desk floor so camera stays locked on clean desk stack
+        if (child === activeSheetGroupRef.current && child.position.y < -0.25) return;
+        childBox.setFromObject(child);
+        if (!childBox.isEmpty()) {
+          scratchBox.union(childBox);
+        }
+      });
+    }
+    if (scratchBox.isEmpty()) {
+      scratchBox.set(new THREE.Vector3(-1.6, -0.2, -1.1), new THREE.Vector3(1.6, 0.5, 1.1));
+    }
+
+    const stageRect = getStageRect(activeIndex);
+    const isDebugJump = scrollStoreDebugActive();
+    const sizeChanged =
+      lastSizeRef.current.w !== size.width || lastSizeRef.current.h !== size.height;
+    lastSizeRef.current.w = size.width;
+    lastSizeRef.current.h = size.height;
+
+    if (!stageInitializedRef.current || isDebugJump || sizeChanged) {
+      stageDampRef.current = { ...stageRect };
+      stageInitializedRef.current = true;
+    } else {
+      stageDampRef.current.left = THREE.MathUtils.damp(stageDampRef.current.left, stageRect.left, 14, dt);
+      stageDampRef.current.top = THREE.MathUtils.damp(stageDampRef.current.top, stageRect.top, 14, dt);
+      stageDampRef.current.width = THREE.MathUtils.damp(stageDampRef.current.width, stageRect.width, 14, dt);
+      stageDampRef.current.height = THREE.MathUtils.damp(stageDampRef.current.height, stageRect.height, 14, dt);
+    }
+
+    const sw = Math.max(80, stageDampRef.current.width);
+    const sh = Math.max(80, stageDampRef.current.height);
+    const stageCx = stageDampRef.current.left + sw * 0.5;
+    const stageCy = stageDampRef.current.top + sh * 0.5;
+
+    desiredCam.current.set(
+      s.cameraPos[0] + s.shakeOffset[0],
+      s.cameraPos[1] + s.shakeOffset[1],
+      s.cameraPos[2] + s.shakeOffset[2]
+    );
+    desiredTarget.current.set(s.cameraTarget[0], s.cameraTarget[1], s.cameraTarget[2]);
+
+    if (isDebugJump) {
+      baseCamRef.current.copy(desiredCam.current);
+      targetRef.current.copy(desiredTarget.current);
+    } else {
+      const camDamp = activeIndex === 4 && localProgress < 0.16 ? 0.04 : 0.12;
+      damp3(baseCamRef.current, desiredCam.current, camDamp, dt);
+      damp3(targetRef.current, desiredTarget.current, camDamp, dt);
+    }
+
+    if (camera instanceof THREE.PerspectiveCamera) {
+      if (isDebugJump) {
+        camera.fov = s.fov;
+      } else {
+        damp(camera, "fov", s.fov, 0.12, dt);
+      }
+
+      // 2-step perspective convergence so Box3 fits cleanly inside ~82% of [data-stage]
+      const targetFillW = sw * 0.82;
+      const targetFillH = sh * 0.82;
+
+      camera.clearViewOffset();
+      camera.position.copy(baseCamRef.current);
+      camera.lookAt(targetRef.current);
+      camera.updateMatrixWorld();
+      camera.updateProjectionMatrix();
+
+      const rawProj = projectBoxToScreen(scratchBox, camera, size.width, size.height, scratchVec);
+      let fitScale = THREE.MathUtils.clamp(
+        Math.max(rawProj.width / targetFillW, rawProj.height / targetFillH),
+        0.78,
+        5.0
+      );
+
+      scratchDir.copy(baseCamRef.current).sub(targetRef.current);
+      camera.position.copy(targetRef.current).addScaledVector(scratchDir, fitScale);
+      camera.lookAt(targetRef.current);
+      camera.updateMatrixWorld();
+      camera.updateProjectionMatrix();
+
+      // Refine once for close-range perspective non-linearity
+      const pass2Proj = projectBoxToScreen(scratchBox, camera, size.width, size.height, scratchVec);
+      const residual = Math.max(pass2Proj.width / targetFillW, pass2Proj.height / targetFillH);
+      if (residual > 1.005) {
+        fitScale = THREE.MathUtils.clamp(fitScale * residual, 0.78, 5.0);
+      }
+
+      fitScaleRef.current = isDebugJump
+        ? fitScale
+        : THREE.MathUtils.damp(fitScaleRef.current, fitScale, 14, dt);
+
+      camera.position.copy(targetRef.current).addScaledVector(scratchDir, fitScaleRef.current);
+      camera.lookAt(targetRef.current);
+      camera.updateMatrixWorld();
+      camera.updateProjectionMatrix();
+
+      // Measure final centered projection center & shift setViewOffset so subjectBox center === stage center
+      const fittedProj = projectBoxToScreen(scratchBox, camera, size.width, size.height, scratchVec);
+      const fittedCx = (fittedProj.left + fittedProj.right) * 0.5;
+      const fittedCy = (fittedProj.top + fittedProj.bottom) * 0.5;
+
+      const shiftX = fittedCx - stageCx;
+      const shiftY = fittedCy - stageCy;
+      camera.setViewOffset(size.width, size.height, shiftX, shiftY, size.width, size.height);
+      camera.updateProjectionMatrix();
+    }
+
+    // --- 3. ?debug=1 Live Overlap Guard (Projected Subject Box3 vs All Visible [data-card] Rects) ---
+    const isSyncedViewport =
+      Math.abs(size.width - window.innerWidth) <= 2 &&
+      Math.abs(size.height - window.innerHeight) <= 2;
+
+    if (
+      isSyncedViewport &&
+      (debugMode || (window as unknown as { __APEX_RUN_OVERLAP_CHECK__?: boolean }).__APEX_RUN_OVERLAP_CHECK__)
+    ) {
+      const finalBox = projectBoxToScreen(scratchBox, camera, size.width, size.height, scratchVec);
+      const cardEls = document.querySelectorAll<HTMLElement>("[data-card]");
+      const hitRects: ProjectedRect[] = [];
+      let anyOverlap = false;
+
+      cardEls.forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= size.height) return;
+        hitRects.push({
+          left: r.left,
+          top: r.top,
+          right: r.right,
+          bottom: r.bottom,
+          width: r.width,
+          height: r.height,
+        });
+        if (rectsIntersect(finalBox, r)) {
+          anyOverlap = true;
+        }
+      });
+
+      const win = window as unknown as {
+        __APEX_OVERLAP_REPORT__?: {
+          shotIndex: number;
+          overlaps: boolean;
+          subjectBox: ProjectedRect;
+          stageRect: typeof stageRect;
+          cardRects: ProjectedRect[];
+        };
+      };
+      win.__APEX_OVERLAP_REPORT__ = {
+        shotIndex: activeIndex,
+        overlaps: anyOverlap,
+        subjectBox: finalBox,
+        stageRect,
+        cardRects: hitRects,
+      };
+
+      const subjEl = document.getElementById("apex-debug-subject-box");
+      if (subjEl) {
+        subjEl.style.left = `${finalBox.left}px`;
+        subjEl.style.top = `${finalBox.top}px`;
+        subjEl.style.width = `${finalBox.width}px`;
+        subjEl.style.height = `${finalBox.height}px`;
+        subjEl.style.borderColor = anyOverlap ? "#DC2626" : "#15803D";
+        subjEl.style.backgroundColor = anyOverlap
+          ? "rgba(220, 38, 38, 0.16)"
+          : "rgba(21, 128, 61, 0.06)";
+      }
+
+      const stEl = document.getElementById("apex-debug-stage-rect");
+      if (stEl) {
+        stEl.style.left = `${stageRect.left}px`;
+        stEl.style.top = `${stageRect.top}px`;
+        stEl.style.width = `${stageRect.width}px`;
+        stEl.style.height = `${stageRect.height}px`;
+      }
+
+      if (anyOverlap && !lastLoggedOverlapRef.current) {
+        console.error("[APEX OVERLAP] Subject Box3 intersects [data-card]", {
+          shotIndex: activeIndex,
+          subjectBox: finalBox,
+          cardRects: hitRects,
+        });
+      }
+      lastLoggedOverlapRef.current = anyOverlap;
+    }
   });
 
   return (
@@ -415,99 +652,96 @@ function CheckpointStackWorld() {
 
       {/* Warm Paper Desk Plane + Architectural Pencil Grid */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.22, 0]}>
-        <planeGeometry args={[32, 32]} />
+        <planeGeometry args={[36, 36]} />
         <meshBasicMaterial color="#EAE5DA" />
       </mesh>
       <gridHelper args={[24, 36, "#DFDAD0", "#E5E0D5"]} position={[0, -0.215, 0]} />
 
-      {/* Hatched Ink Stack Shadow Blot Under Sheet Stack */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.14, -0.205, 0.12]}>
-        <planeGeometry args={[3.4, 2.3]} />
-        <meshBasicMaterial color="#111111" transparent opacity={0.075} />
-      </mesh>
+      {/* Primary Subject Group Bounded Cleanly Inside Active [data-stage] */}
+      <group ref={subjectGroupRef}>
+        {/* 5 Archive Stack Sheets */}
+        <group ref={stackGroupRef}>
+          {[0, 1, 2, 3, 4].map((idx) => (
+            <group key={idx}>
+              <mesh geometry={sheetGeo} material={paperMat} />
+              <lineSegments geometry={sheetEdgesGeo} material={stackOutlineMat} />
+            </group>
+          ))}
+        </group>
 
-      {/* 5 Archive Stack Sheets */}
-      <group ref={stackGroupRef}>
-        {[0, 1, 2, 3, 4].map((idx) => (
-          <group key={idx}>
-            <mesh geometry={sheetGeo} material={paperMat} />
-            <lineSegments geometry={sheetEdgesGeo} material={stackOutlineMat} />
+        {/* Peeling Snapshot Copy Sheet (Shot 03) */}
+        <group ref={copySheetRef} visible={false}>
+          <mesh geometry={sheetGeo} material={paperMat} />
+          <lineSegments geometry={sheetEdgesGeo} material={wobbleOutlineMat} />
+        </group>
+
+        {/* Clean SNAP 03 Restored Sheet (Shot 06) */}
+        <group ref={restoreSheetRef} visible={false}>
+          <mesh geometry={sheetGeo} material={paperMat} />
+          <lineSegments geometry={sheetEdgesGeo} material={wobbleOutlineMat} />
+        </group>
+
+        {/* Primary Active Top Sheet (renders uBleed in Shot 05, tears & drops in Shot 06) */}
+        <group ref={activeSheetGroupRef} position={[0, 0.03, 0]}>
+          <mesh ref={activeSheetMeshRef} geometry={sheetGeo} material={activePaperMat} />
+          <lineSegments ref={activeOutlineRef} geometry={sheetEdgesGeo} material={wobbleOutlineMat} />
+        </group>
+
+        {/* Pen Draw-On Perimeter & DAG Spine Line */}
+        <primitive ref={penLineRef} object={penLineObj} />
+
+        {/* Cloud Vertical Ink Tethers (Shot 04: N2 & N3) */}
+        <mesh ref={tether1Ref} visible={false}>
+          <cylinderGeometry args={[0.007, 0.007, 1, 6]} />
+          <meshBasicMaterial color="#525760" />
+        </mesh>
+        <mesh ref={tether2Ref} visible={false}>
+          <cylinderGeometry args={[0.007, 0.007, 1, 6]} />
+          <meshBasicMaterial color="#525760" />
+        </mesh>
+
+        {/* 5 Extruded Paper-Block DAG Nodes */}
+        {NODE_X.map((xPos, idx) => (
+          <group
+            key={idx}
+            ref={(el) => {
+              nodeGroupRefs.current[idx] = el;
+            }}
+            position={[xPos, 0.15, 0]}
+            visible={false}
+          >
+            <mesh
+              ref={(el) => {
+                nodeMeshRefs.current[idx] = el;
+              }}
+              geometry={nodeGeo}
+              material={nodeMats[idx]}
+            />
+            <lineSegments
+              ref={(el) => {
+                nodeOutlineRefs.current[idx] = el;
+              }}
+              geometry={nodeEdgesGeo}
+              material={nodeOutlineMats[idx]}
+            />
           </group>
         ))}
-      </group>
 
-      {/* Peeling Snapshot Copy Sheet (Shot 03) */}
-      <group ref={copySheetRef} visible={false}>
-        <mesh geometry={sheetGeo} material={paperMat} />
-        <lineSegments geometry={sheetEdgesGeo} material={wobbleOutlineMat} />
-      </group>
-
-      {/* Clean SNAP 03 Restored Sheet (Shot 06) */}
-      <group ref={restoreSheetRef} visible={false}>
-        <mesh geometry={sheetGeo} material={paperMat} />
-        <lineSegments geometry={sheetEdgesGeo} material={wobbleOutlineMat} />
-      </group>
-
-      {/* Primary Active Top Sheet (renders organic noise uBleed in Shot 05, tears & drops in Shot 06) */}
-      <group ref={activeSheetGroupRef} position={[0, 0.03, 0]}>
-        <mesh ref={activeSheetMeshRef} geometry={sheetGeo} material={activePaperMat} />
-        <lineSegments ref={activeOutlineRef} geometry={sheetEdgesGeo} material={wobbleOutlineMat} />
-      </group>
-
-      {/* Pen Draw-On Perimeter & DAG Spine Line */}
-      <primitive ref={penLineRef} object={penLineObj} />
-
-      {/* Cloud Vertical Ink Tethers (Shot 04: N2 & N3) */}
-      <mesh ref={tether1Ref} visible={false}>
-        <cylinderGeometry args={[0.007, 0.007, 1, 6]} />
-        <meshBasicMaterial color="#525760" />
-      </mesh>
-      <mesh ref={tether2Ref} visible={false}>
-        <cylinderGeometry args={[0.007, 0.007, 1, 6]} />
-        <meshBasicMaterial color="#525760" />
-      </mesh>
-
-      {/* 5 Extruded Paper-Block DAG Nodes with Ballpoint Crosshatch Shading & 8fps Outlines */}
-      {NODE_X.map((xPos, idx) => (
-        <group
-          key={idx}
-          ref={(el) => {
-            nodeGroupRefs.current[idx] = el;
-          }}
-          position={[xPos, 0.15, 0]}
-          visible={false}
-        >
-          <mesh
-            ref={(el) => {
-              nodeMeshRefs.current[idx] = el;
-            }}
-            geometry={nodeGeo}
-            material={nodeMats[idx]}
-          />
-          <lineSegments
-            ref={(el) => {
-              nodeOutlineRefs.current[idx] = el;
-            }}
-            geometry={nodeEdgesGeo}
-            material={nodeOutlineMats[idx]}
-          />
+        {/* Minimal Technical Fountain Pen */}
+        <group ref={penRef} position={[1.25, 0.4, 0.65]} rotation={[0.25, 0.1, -0.52]}>
+          <mesh position={[0, 0.55, 0]}>
+            <cylinderGeometry args={[0.04, 0.052, 1.0, 10]} />
+            <meshBasicMaterial color="#111111" />
+          </mesh>
+          <mesh position={[0, -0.02, 0]}>
+            <cylinderGeometry args={[0.048, 0.042, 0.12, 10]} />
+            <meshBasicMaterial color="#B91C2E" />
+          </mesh>
+          <mesh position={[0, -0.17, 0]} rotation={[Math.PI, 0, 0]}>
+            <coneGeometry args={[0.042, 0.2, 8]} />
+            <meshBasicMaterial color="#33373E" />
+          </mesh>
         </group>
-      ))}
-
-      {/* Minimal Technical Fountain Pen */}
-      <group ref={penRef} position={[1.45, 0.45, 0.65]} rotation={[0.25, 0.1, -0.52]}>
-        <mesh position={[0, 0.55, 0]}>
-          <cylinderGeometry args={[0.04, 0.052, 1.15, 10]} />
-          <meshBasicMaterial color="#111111" />
-        </mesh>
-        <mesh position={[0, -0.02, 0]}>
-          <cylinderGeometry args={[0.048, 0.042, 0.12, 10]} />
-          <meshBasicMaterial color="#B91C2E" />
-        </mesh>
-        <mesh position={[0, -0.17, 0]} rotation={[Math.PI, 0, 0]}>
-          <coneGeometry args={[0.042, 0.22, 8]} />
-          <meshBasicMaterial color="#33373E" />
-        </mesh>
       </group>
     </>
   );
@@ -516,34 +750,62 @@ function CheckpointStackWorld() {
 export default function CheckpointCanvas() {
   const [dpr, setDpr] = useState(1.5);
   const [hidden, setHidden] = useState(false);
+  const [debugMode, setDebugMode] = useState(false);
 
   useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      if (window.location.search.includes("debug=1")) {
+        setDebugMode(true);
+      }
+    });
     const onVis = () => setHidden(document.hidden);
     document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, []);
 
   return (
-    <div
-      className="fixed inset-0 z-0 pointer-events-none select-none"
-      aria-hidden="true"
-    >
-      <Canvas
-        dpr={[1, Math.min(1.75, dpr)]}
-        frameloop={hidden ? "never" : "always"}
-        camera={{ position: [1.8, 3.6, 5.8], fov: 38, near: 0.1, far: 50 }}
-        gl={{
-          antialias: true,
-          powerPreference: "high-performance",
-          toneMapping: THREE.NoToneMapping,
-        }}
+    <>
+      <div
+        className="fixed inset-0 z-0 pointer-events-none select-none"
+        aria-hidden="true"
       >
-        <PerformanceMonitor
-          onDecline={() => setDpr(1.1)}
-          onIncline={() => setDpr(1.65)}
-        />
-        <CheckpointStackWorld />
-      </Canvas>
-    </div>
+        <Canvas
+          dpr={[1, Math.min(1.75, dpr)]}
+          frameloop={hidden ? "never" : "always"}
+          camera={{ position: [1.8, 3.6, 5.8], fov: 38, near: 0.1, far: 50 }}
+          gl={{
+            antialias: true,
+            powerPreference: "high-performance",
+            toneMapping: THREE.NoToneMapping,
+          }}
+        >
+          <PerformanceMonitor
+            onDecline={() => setDpr(1.1)}
+            onIncline={() => setDpr(1.65)}
+          />
+          <CheckpointStackWorld debugMode={debugMode} />
+        </Canvas>
+      </div>
+
+      {/* ?debug=1 Projected Box3 & Stage Overlap Guard Overlay */}
+      {debugMode && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-[55] pointer-events-none"
+        >
+          <div
+            id="apex-debug-stage-rect"
+            className="fixed border border-dashed border-blue-600/60"
+          />
+          <div
+            id="apex-debug-subject-box"
+            className="fixed border-2 border-[#15803D]"
+          />
+        </div>
+      )}
+    </>
   );
 }
