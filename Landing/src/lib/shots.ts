@@ -1,3 +1,9 @@
+import {
+  ShotFraming,
+  interpolateFraming,
+  lerpScalar,
+} from "./cameraFraming";
+
 export type ShotEaseName = "linear" | "outCubic" | "inOutCubic" | "outExpo";
 
 export type InkSemanticState = "planned" | "committed" | "failed" | "restored";
@@ -16,12 +22,8 @@ export interface ShotSpec {
   navId?: string;
   navLabel?: string;
   cameraMoveLabel: string;
-  cameraStart: [number, number, number];
-  cameraEnd: [number, number, number];
-  targetStart: [number, number, number];
-  targetEnd: [number, number, number];
-  fovStart: number;
-  fovEnd: number;
+  framingStart: ShotFraming;
+  framingEnd: ShotFraming;
   ease: ShotEaseName;
   semantic: InkSemanticState;
   headline: string;
@@ -54,14 +56,30 @@ const RAW_SHOTS: RawShotDef[] = [
     title: "COLD OPEN",
     vh: 100,
     stage: "right",
-    cameraMoveLabel: "WIDE LOCK — ESTABLISH",
-    cameraStart: [0.34, 5.28, 1.16],
-    cameraEnd: [1.2, 3.2, 5.2],
-    targetStart: [0.3, 0.02, 0.05],
-    targetEnd: [0.1, 0.15, 0],
-    fovStart: 38,
-    fovEnd: 37,
-    ease: "outCubic",
+    cameraMoveLabel: "SLOW PUSH — ESTABLISH",
+    framingStart: {
+      target: [0, 0.02, 0],
+      yaw: 0.04,
+      pitch: 1.355,
+      roll: 0,
+      fov: 38,
+      fillFraction: 0.56,
+      mobileFillFraction: 0.88,
+      viewOffsetX: -0.06,
+      viewOffsetY: 0,
+    },
+    framingEnd: {
+      target: [0, 0.04, 0],
+      yaw: 0.24,
+      pitch: 0.8,
+      roll: 0,
+      fov: 37,
+      fillFraction: 0.5,
+      mobileFillFraction: 0.86,
+      viewOffsetX: 0.175,
+      viewOffsetY: 0,
+    },
+    ease: "inOutCubic",
     semantic: "committed",
     headline: "Checks its work. Undoes its mistakes.",
     subline:
@@ -77,13 +95,29 @@ const RAW_SHOTS: RawShotDef[] = [
     stage: "right",
     navId: "how-it-works",
     navLabel: "How it works",
-    cameraMoveLabel: "TILT DOWN +32 DEG",
-    cameraStart: [1.2, 3.2, 5.2],
-    cameraEnd: [0.0, 5.4, 2.3],
-    targetStart: [0.1, 0.15, 0],
-    targetEnd: [0.0, 0.2, 0.0],
-    fovStart: 37,
-    fovEnd: 34,
+    cameraMoveLabel: "ORBIT + TILT TOP",
+    framingStart: {
+      target: [0, 0.04, 0],
+      yaw: 0.24,
+      pitch: 0.8,
+      roll: 0,
+      fov: 37,
+      fillFraction: 0.5,
+      mobileFillFraction: 0.86,
+      viewOffsetX: 0.175,
+      viewOffsetY: 0,
+    },
+    framingEnd: {
+      target: [0, 0.06, 0],
+      yaw: 0,
+      pitch: 1.06,
+      roll: 0,
+      fov: 35,
+      fillFraction: 0.51,
+      mobileFillFraction: 0.88,
+      viewOffsetX: 0.175,
+      viewOffsetY: 0,
+    },
     ease: "inOutCubic",
     semantic: "planned",
     headline: "Every goal compiles into a dependency graph.",
@@ -98,13 +132,29 @@ const RAW_SHOTS: RawShotDef[] = [
     title: "SNAPSHOT",
     vh: 120,
     stage: "left",
-    cameraMoveLabel: "PUSH IN 2s",
-    cameraStart: [0.0, 5.4, 2.3],
-    cameraEnd: [-2.1, 2.3, 3.2],
-    targetStart: [0.0, 0.2, 0.0],
-    targetEnd: [-0.85, 0.35, -0.2],
-    fovStart: 34,
-    fovEnd: 32,
+    cameraMoveLabel: "ORBIT LEFT 2s",
+    framingStart: {
+      target: [0, 0.06, 0],
+      yaw: 0,
+      pitch: 1.06,
+      roll: 0,
+      fov: 35,
+      fillFraction: 0.51,
+      mobileFillFraction: 0.88,
+      viewOffsetX: -0.195,
+      viewOffsetY: 0,
+    },
+    framingEnd: {
+      target: [0, 0.08, 0],
+      yaw: -0.44,
+      pitch: 0.66,
+      roll: 0,
+      fov: 34,
+      fillFraction: 0.52,
+      mobileFillFraction: 0.88,
+      viewOffsetX: -0.195,
+      viewOffsetY: 0,
+    },
     ease: "outCubic",
     semantic: "committed",
     headline: "Snapshot first, edit second.",
@@ -121,13 +171,29 @@ const RAW_SHOTS: RawShotDef[] = [
     stage: "right",
     navId: "models",
     navLabel: "Models & Data",
-    cameraMoveLabel: "TRACK RIGHT + LIFT",
-    cameraStart: [-2.1, 2.3, 3.2],
-    cameraEnd: [1.9, 2.4, 3.8],
-    targetStart: [-0.85, 0.35, -0.2],
-    targetEnd: [0.25, 0.55, 0.0],
-    fovStart: 32,
-    fovEnd: 36,
+    cameraMoveLabel: "ORBIT RIGHT + TILT",
+    framingStart: {
+      target: [0, 0.08, 0],
+      yaw: -0.44,
+      pitch: 0.66,
+      roll: 0,
+      fov: 34,
+      fillFraction: 0.52,
+      mobileFillFraction: 0.88,
+      viewOffsetX: 0.175,
+      viewOffsetY: 0,
+    },
+    framingEnd: {
+      target: [0, 0.1, 0],
+      yaw: 0.42,
+      pitch: 0.62,
+      roll: 0,
+      fov: 36,
+      fillFraction: 0.5,
+      mobileFillFraction: 0.86,
+      viewOffsetX: 0.175,
+      viewOffsetY: 0,
+    },
     ease: "inOutCubic",
     semantic: "committed",
     headline: "Local tools run on disk. Cloud models tether above.",
@@ -142,13 +208,31 @@ const RAW_SHOTS: RawShotDef[] = [
     title: "FAILURE",
     vh: 80,
     stage: "left",
-    cameraMoveLabel: "SMASH CUT (2F SHAKE)",
-    cameraStart: [1.9, 2.4, 3.8],
-    cameraEnd: [0.85, 2.0, 2.35],
-    targetStart: [0.25, 0.55, 0.0],
-    targetEnd: [0.65, 0.35, 0.15],
-    fovStart: 36,
-    fovEnd: 30,
+    cameraMoveLabel: "PUNCH IN (2F SHAKE)",
+    framingStart: {
+      target: [0, 0.1, 0],
+      yaw: 0.42,
+      pitch: 0.62,
+      roll: 0,
+      fov: 36,
+      fillFraction: 0.5,
+      mobileFillFraction: 0.86,
+      viewOffsetX: -0.195,
+      viewOffsetY: 0,
+      deliberateMove: true,
+    },
+    framingEnd: {
+      target: [0.08, 0.08, 0.04],
+      yaw: 0.26,
+      pitch: 0.6,
+      roll: -0.025,
+      fov: 32,
+      fillFraction: 0.5,
+      mobileFillFraction: 0.88,
+      viewOffsetX: -0.195,
+      viewOffsetY: 0,
+      deliberateMove: true,
+    },
     ease: "outExpo",
     semantic: "failed",
     headline: "Verification fails. Commit blocked.",
@@ -165,13 +249,29 @@ const RAW_SHOTS: RawShotDef[] = [
     stage: "right",
     navId: "recovery",
     navLabel: "Recovery",
-    cameraMoveLabel: "DOLLY BACK 3s",
-    cameraStart: [0.85, 2.0, 2.35],
-    cameraEnd: [0.4, 3.8, 5.4],
-    targetStart: [0.65, 0.35, 0.15],
-    targetEnd: [0.0, 0.25, 0.0],
-    fovStart: 30,
-    fovEnd: 38,
+    cameraMoveLabel: "ORBIT BACK 3s",
+    framingStart: {
+      target: [0.08, 0.08, 0.04],
+      yaw: 0.26,
+      pitch: 0.6,
+      roll: -0.025,
+      fov: 32,
+      fillFraction: 0.5,
+      mobileFillFraction: 0.88,
+      viewOffsetX: 0.175,
+      viewOffsetY: 0,
+    },
+    framingEnd: {
+      target: [0, 0.06, 0],
+      yaw: 0.14,
+      pitch: 0.82,
+      roll: 0,
+      fov: 37,
+      fillFraction: 0.5,
+      mobileFillFraction: 0.86,
+      viewOffsetX: 0.175,
+      viewOffsetY: 0,
+    },
     ease: "inOutCubic",
     semantic: "restored",
     headline: "Scroll backward to restore the last clean file.",
@@ -188,13 +288,29 @@ const RAW_SHOTS: RawShotDef[] = [
     stage: "right",
     navId: "evidence",
     navLabel: "Evidence",
-    cameraMoveLabel: "OVERHEAD FAN OUT",
-    cameraStart: [0.4, 3.8, 5.4],
-    cameraEnd: [0.0, 6.2, 2.8],
-    targetStart: [0.0, 0.25, 0.0],
-    targetEnd: [0.0, 0.1, 0.1],
-    fovStart: 38,
-    fovEnd: 40,
+    cameraMoveLabel: "ELEVATE — FAN OUT",
+    framingStart: {
+      target: [0, 0.06, 0],
+      yaw: 0.14,
+      pitch: 0.82,
+      roll: 0,
+      fov: 37,
+      fillFraction: 0.5,
+      mobileFillFraction: 0.86,
+      viewOffsetX: 0.175,
+      viewOffsetY: 0,
+    },
+    framingEnd: {
+      target: [0, 0.04, 0],
+      yaw: 0,
+      pitch: 1.05,
+      roll: 0,
+      fov: 38,
+      fillFraction: 0.48,
+      mobileFillFraction: 0.85,
+      viewOffsetX: 0.175,
+      viewOffsetY: 0,
+    },
     ease: "outCubic",
     semantic: "committed",
     headline: "Self-authored suite timings on Windows 11.",
@@ -211,13 +327,29 @@ const RAW_SHOTS: RawShotDef[] = [
     stage: "right",
     navId: "get-started",
     navLabel: "Get started",
-    cameraMoveLabel: "SETTLE DESK — CREDITS",
-    cameraStart: [0.0, 6.2, 2.8],
-    cameraEnd: [0.8, 3.9, 5.6],
-    targetStart: [0.0, 0.1, 0.1],
-    targetEnd: [0.0, 0.1, 0.0],
-    fovStart: 40,
-    fovEnd: 36,
+    cameraMoveLabel: "ORBIT SETTLE — CREDITS",
+    framingStart: {
+      target: [0, 0.04, 0],
+      yaw: 0,
+      pitch: 1.05,
+      roll: 0,
+      fov: 38,
+      fillFraction: 0.48,
+      mobileFillFraction: 0.85,
+      viewOffsetX: 0.175,
+      viewOffsetY: 0,
+    },
+    framingEnd: {
+      target: [0, 0.04, 0],
+      yaw: 0.2,
+      pitch: 0.68,
+      roll: 0,
+      fov: 36,
+      fillFraction: 0.52,
+      mobileFillFraction: 0.88,
+      viewOffsetX: 0.175,
+      viewOffsetY: 0,
+    },
     ease: "outCubic",
     semantic: "committed",
     headline: "Run APEX locally.",
@@ -261,9 +393,7 @@ export function applyShotEase(t: number, ease: ShotEaseName): number {
   }
 }
 
-export function lerpNum(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
+export const lerpNum = lerpScalar;
 
 export function lerpVec3(
   a: [number, number, number],
@@ -279,9 +409,8 @@ export interface EvaluatedShotState {
   shot: ShotSpec;
   localProgress: number;
   easedProgress: number;
-  cameraPos: [number, number, number];
-  cameraTarget: [number, number, number];
-  fov: number;
+  framing: ShotFraming;
+  subjectYawY: number;
   letterboxRatio: number;
   shakeOffset: [number, number, number];
 }
@@ -302,9 +431,11 @@ export function getShotState(rawProgress: number): EvaluatedShotState {
   const localProgress = clamp01((progress - shot.start) / span);
   const easedProgress = applyShotEase(localProgress, shot.ease);
 
-  const cameraPos = lerpVec3(shot.cameraStart, shot.cameraEnd, easedProgress);
-  const cameraTarget = lerpVec3(shot.targetStart, shot.targetEnd, easedProgress);
-  const fov = lerpNum(shot.fovStart, shot.fovEnd, easedProgress);
+  const framing = interpolateFraming(shot.framingStart, shot.framingEnd, easedProgress);
+  const subjectYawY =
+    activeIndex === 0
+      ? lerpScalar(-0.1047, 0, clamp01((localProgress - 0.38) / 0.52))
+      : 0;
 
   // Pure function letterbox for Shot 05 smash cut, opening cleanly in Shot 06
   let letterboxRatio = 0;
@@ -329,9 +460,8 @@ export function getShotState(rawProgress: number): EvaluatedShotState {
     shot,
     localProgress,
     easedProgress,
-    cameraPos,
-    cameraTarget,
-    fov,
+    framing,
+    subjectYawY,
     letterboxRatio,
     shakeOffset,
   };

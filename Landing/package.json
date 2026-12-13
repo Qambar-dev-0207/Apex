@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build --webpack",
+    "test:camera": "node tests/camera-framing.mjs",
+    "build": "npm run test:camera && next build --webpack",
     "start": "next start",
     "lint": "eslint"
   },

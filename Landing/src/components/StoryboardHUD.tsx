@@ -29,14 +29,14 @@ const READABLE_SHOT_NAMES = [
 ] as const;
 
 const SHORT_MOVE_LABELS = [
-  "WIDE LOCK",
-  "TILT DOWN",
-  "PUSH IN 2S",
-  "TRACK RIGHT",
-  "SMASH CUT",
-  "DOLLY BACK 3S",
-  "FAN OUT",
-  "SETTLE DESK",
+  "SLOW PUSH",
+  "ORBIT + TILT",
+  "ORBIT LEFT 2S",
+  "ORBIT RIGHT",
+  "PUNCH IN",
+  "ORBIT BACK 3S",
+  "ELEVATE + FAN",
+  "ORBIT SETTLE",
 ] as const;
 
 function pad2(n: number): string {
@@ -103,6 +103,7 @@ export default function StoryboardHUD({
   const ckptRef = useRef<HTMLSpanElement>(null);
   const topLetterboxRef = useRef<HTMLDivElement>(null);
   const bottomLetterboxRef = useRef<HTMLDivElement>(null);
+  const blRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const rafId = requestAnimationFrame(() => {
@@ -129,10 +130,20 @@ export default function StoryboardHUD({
         ckptRef.current.textContent = `CKPT 0${ckpt}`;
       }
 
-      const { letterboxRatio } = getShotState(progress);
+      const { letterboxRatio, activeIndex: shotIdx, localProgress } = getShotState(progress);
       if (topLetterboxRef.current && bottomLetterboxRef.current) {
         topLetterboxRef.current.style.transform = `scaleY(${letterboxRatio})`;
         bottomLetterboxRef.current.style.transform = `scaleY(${letterboxRatio})`;
+      }
+      // Crossfade Shot 01 handwritten caption out before Shot 02's card sweeps through bottom-left
+      if (blRef.current) {
+        let capOp = 1;
+        if (shotIdx === 0) {
+          capOp = clamp01((0.5 - localProgress) / 0.25);
+        } else if (shotIdx === 1) {
+          capOp = clamp01((localProgress - 0.06) / 0.16);
+        }
+        blRef.current.style.opacity = String(capOp);
       }
       const nextBurn = letterboxRatio > 0.25;
       if (nextBurn !== lastBurn) {
@@ -521,6 +532,7 @@ export default function StoryboardHUD({
 
         {/* BOTTOM-LEFT: Single Handwritten Caption (>= 18px, hidden on mobile <768px) */}
         <div
+          ref={blRef}
           data-hud-item="bl"
           style={{
             gridArea: "bl",

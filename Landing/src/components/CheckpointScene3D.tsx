@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
-import { damp, damp3 } from "maath/easing";
 import * as THREE from "three";
 import { getEffectiveProgress, scrollStore } from "../lib/scrollStore";
 import { getStageRect } from "../lib/stageStore";
@@ -11,7 +10,8 @@ import { getStageRect } from "../lib/stageStore";
 function scrollStoreDebugActive(): boolean {
   return scrollStore.debugOverride !== null;
 }
-import { clamp01, getShotState, lerpNum } from "../lib/shots";
+import { SHOTS, clamp01, getShotState, lerpNum } from "../lib/shots";
+import { ShotFraming, solveCameraFromFraming } from "../lib/cameraFraming";
 import {
   createSketchNodeMaterial,
   createSketchPaperMaterial,
@@ -88,10 +88,10 @@ function CheckpointStackWorld({
   onHeroReady?: () => void;
 }) {
   const { size } = useThree();
-  const targetRef = useRef(new THREE.Vector3(0.3, 0.02, 0.05));
-  const baseCamRef = useRef(new THREE.Vector3(0.34, 5.28, 1.16));
-  const desiredCam = useRef(new THREE.Vector3(0.34, 5.28, 1.16));
-  const desiredTarget = useRef(new THREE.Vector3(0.3, 0.02, 0.05));
+  const framingRef = useRef<ShotFraming>({
+    ...SHOTS[0].framingStart,
+    target: [...SHOTS[0].framingStart.target] as [number, number, number],
+  });
   const heroInnerBox = useMemo(() => new THREE.Box3(), []);
   const penWorldBox = useMemo(() => new THREE.Box3(), []);
   const stackEdgeBoxA = useMemo(() => new THREE.Box3(), []);
@@ -101,13 +101,11 @@ function CheckpointStackWorld({
   const stageDampRef = useRef({ left: 600, top: 90, width: 720, height: 640 });
   const stageInitializedRef = useRef(false);
   const lastSizeRef = useRef({ w: 0, h: 0 });
-  const fitScaleRef = useRef(1.0);
   const lastLoggedOverlapRef = useRef(false);
 
   const scratchBox = useMemo(() => new THREE.Box3(), []);
   const childBox = useMemo(() => new THREE.Box3(), []);
   const scratchVec = useMemo(() => new THREE.Vector3(), []);
-  const scratchDir = useMemo(() => new THREE.Vector3(), []);
 
   // Shared lightweight procedural geometries
   const sheetGeo = useMemo(() => new THREE.BoxGeometry(3.2, 0.022, 2.15, 6, 1, 4), []);
@@ -482,15 +480,10 @@ function CheckpointStackWorld({
 
     // Shot 01 subtle -6 deg yaw on subject group easing smoothly to 0 before Shot 02
     if (subjectGroupRef.current) {
-      if (activeIndex === 0) {
-        const yawBlend = clamp01((localProgress - 0.45) / 0.45);
-        subjectGroupRef.current.rotation.y = lerpNum(-0.1047, 0, yawBlend);
-      } else {
-        subjectGroupRef.current.rotation.y = 0;
-      }
+      subjectGroupRef.current.rotation.y = s.subjectYawY;
     }
 
-    // --- 2. Measure Subject Box3 & Fit Camera Projection Strictly Into Active [data-stage] ---
+    // --- 2. Framing-Locked Orbit Camera Solver (interpolates framing parameters, never raw positions) ---
     scratchBox.makeEmpty();
     if (subjectGroupRef.current) {
       subjectGroupRef.current.updateMatrixWorld(true);
@@ -526,100 +519,70 @@ function CheckpointStackWorld({
     }
 
     const sw = Math.max(80, stageDampRef.current.width);
-    const sh = Math.max(80, stageDampRef.current.height);
     const stageCx = stageDampRef.current.left + sw * 0.5;
-    const stageCy = stageDampRef.current.top + sh * 0.5;
+    // Lock vertical framing to HUD-safe center band (prevents vertical drift into header when shots scroll past)
+    const verticalSafeCy = size.height * 0.51;
 
-    desiredCam.current.set(
-      s.cameraPos[0] + s.shakeOffset[0],
-      s.cameraPos[1] + s.shakeOffset[1],
-      s.cameraPos[2] + s.shakeOffset[2]
-    );
-    desiredTarget.current.set(s.cameraTarget[0], s.cameraTarget[1], s.cameraTarget[2]);
-
-    if (isDebugJump) {
-      baseCamRef.current.copy(desiredCam.current);
-      targetRef.current.copy(desiredTarget.current);
+    const targetFraming = s.framing;
+    const fCur = framingRef.current;
+    if (isDebugJump || sizeChanged) {
+      fCur.target = [...targetFraming.target] as [number, number, number];
+      fCur.yaw = targetFraming.yaw;
+      fCur.pitch = targetFraming.pitch;
+      fCur.roll = targetFraming.roll;
+      fCur.fov = targetFraming.fov;
+      fCur.fillFraction = targetFraming.fillFraction;
+      fCur.mobileFillFraction = targetFraming.mobileFillFraction;
+      fCur.viewOffsetX = targetFraming.viewOffsetX;
+      fCur.viewOffsetY = targetFraming.viewOffsetY;
     } else {
-      const camDamp = activeIndex === 4 && localProgress < 0.16 ? 0.04 : 0.12;
-      damp3(baseCamRef.current, desiredCam.current, camDamp, dt);
-      damp3(targetRef.current, desiredTarget.current, camDamp, dt);
+      const lambda = activeIndex === 4 && localProgress < 0.16 ? 22 : 12;
+      fCur.target[0] = THREE.MathUtils.damp(fCur.target[0], targetFraming.target[0], lambda, dt);
+      fCur.target[1] = THREE.MathUtils.damp(fCur.target[1], targetFraming.target[1], lambda, dt);
+      fCur.target[2] = THREE.MathUtils.damp(fCur.target[2], targetFraming.target[2], lambda, dt);
+      fCur.yaw = THREE.MathUtils.damp(fCur.yaw, targetFraming.yaw, lambda, dt);
+      fCur.pitch = THREE.MathUtils.damp(fCur.pitch, targetFraming.pitch, lambda, dt);
+      fCur.roll = THREE.MathUtils.damp(fCur.roll, targetFraming.roll, lambda, dt);
+      fCur.fov = THREE.MathUtils.damp(fCur.fov, targetFraming.fov, lambda, dt);
+      fCur.fillFraction = THREE.MathUtils.damp(fCur.fillFraction, targetFraming.fillFraction, lambda, dt);
+      fCur.mobileFillFraction = THREE.MathUtils.damp(fCur.mobileFillFraction, targetFraming.mobileFillFraction, lambda, dt);
+      fCur.viewOffsetX = THREE.MathUtils.damp(fCur.viewOffsetX, targetFraming.viewOffsetX, lambda, dt);
+      fCur.viewOffsetY = THREE.MathUtils.damp(fCur.viewOffsetY, targetFraming.viewOffsetY, lambda, dt);
     }
 
+    // Hero Shot 01 starts slightly left (-0.06), blending cleanly into [data-stage] horizontal center for Shots 02..08
+    // Keep Shot 01 controls/slip free of card edges on ultrawide (>=1600) by honoring stage Cx clamped inside free side
+    const stageBlend = activeIndex === 0 ? clamp01((localProgress - 0.35) / 0.55) : 1.0;
+    const heroCx = size.width * (0.5 + fCur.viewOffsetX);
+    let targetStageCx = stageCx;
+    if (size.width >= 1600) {
+      const halfEstW = size.width * fCur.fillFraction * 0.52;
+      const isLeftStage = SHOTS[activeIndex]?.stage === "left";
+      targetStageCx = isLeftStage
+        ? Math.min(stageCx, stageDampRef.current.left + stageDampRef.current.width - halfEstW - 16)
+        : Math.max(stageCx, stageDampRef.current.left + halfEstW + 16);
+    }
+    const desiredCenter: [number, number] | undefined =
+      size.width >= 768
+        ? [lerpNum(heroCx, targetStageCx, stageBlend), verticalSafeCy]
+        : undefined;
+
+    const solved = solveCameraFromFraming(fCur, size.width, size.height, {
+      subjectYawY: s.subjectYawY,
+      shakeOffset: s.shakeOffset,
+      screenCenterOverride: desiredCenter,
+    });
+
     if (camera instanceof THREE.PerspectiveCamera) {
-      if (isDebugJump) {
-        camera.fov = s.fov;
-      } else {
-        damp(camera, "fov", s.fov, 0.12, dt);
-      }
-
-      // 2-step perspective convergence so Box3 fits cleanly inside ~82% of [data-stage]
-      const targetFillW = sw * 0.82;
-      const targetFillH = sh * 0.82;
-
       camera.clearViewOffset();
-      camera.position.copy(baseCamRef.current);
-      camera.lookAt(targetRef.current);
-      camera.updateMatrixWorld();
-      camera.updateProjectionMatrix();
-
-      const rawProj = projectBoxToScreen(scratchBox, camera, size.width, size.height, scratchVec);
-      let fitScale = THREE.MathUtils.clamp(
-        Math.max(rawProj.width / targetFillW, rawProj.height / targetFillH),
-        0.78,
-        5.0
-      );
-
-      scratchDir.copy(baseCamRef.current).sub(targetRef.current);
-      camera.position.copy(targetRef.current).addScaledVector(scratchDir, fitScale);
-      camera.lookAt(targetRef.current);
-      camera.updateMatrixWorld();
-      camera.updateProjectionMatrix();
-
-      // Refine once for close-range perspective non-linearity
-      const pass2Proj = projectBoxToScreen(scratchBox, camera, size.width, size.height, scratchVec);
-      const residual = Math.max(pass2Proj.width / targetFillW, pass2Proj.height / targetFillH);
-      if (residual > 1.005) {
-        fitScale = THREE.MathUtils.clamp(fitScale * residual, 0.78, 5.0);
+      camera.fov = solved.fov;
+      camera.position.set(solved.cameraPos[0], solved.cameraPos[1], solved.cameraPos[2]);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(solved.target[0], solved.target[1], solved.target[2]);
+      if (solved.roll !== 0) {
+        camera.rotateZ(solved.roll);
       }
-
-      fitScaleRef.current = isDebugJump
-        ? fitScale
-        : THREE.MathUtils.damp(fitScaleRef.current, fitScale, 14, dt);
-
-      camera.position.copy(targetRef.current).addScaledVector(scratchDir, fitScaleRef.current);
-      camera.lookAt(targetRef.current);
       camera.updateMatrixWorld();
-      camera.updateProjectionMatrix();
-
-      // Measure final centered projection center & shift setViewOffset so subjectBox center === stage center
-      const fittedProj = projectBoxToScreen(scratchBox, camera, size.width, size.height, scratchVec);
-      const fittedCx = (fittedProj.left + fittedProj.right) * 0.5;
-      const fittedCy = (fittedProj.top + fittedProj.bottom) * 0.5;
-
-      const shiftX = fittedCx - stageCx;
-      const shiftY = fittedCy - stageCy;
-
-      // In Shot 01 (localProgress <= 0.45), bypass [data-stage] offset/shrink so the top sheet frames at ~60% viewport width
-      const stageBlend = activeIndex === 0 ? clamp01((localProgress - 0.45) / 0.5) : 1.0;
-
-      if (stageBlend < 0.999) {
-        const blendedScale = lerpNum(1.0, fitScaleRef.current, stageBlend);
-        camera.position.copy(targetRef.current).addScaledVector(scratchDir, blendedScale);
-        camera.lookAt(targetRef.current);
-        camera.updateMatrixWorld();
-        camera.updateProjectionMatrix();
-        camera.setViewOffset(
-          size.width,
-          size.height,
-          shiftX * stageBlend,
-          shiftY * stageBlend,
-          size.width,
-          size.height
-        );
-      } else {
-        camera.setViewOffset(size.width, size.height, shiftX, shiftY, size.width, size.height);
-      }
       camera.updateProjectionMatrix();
     }
 
@@ -908,7 +871,7 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
         <Canvas
           dpr={[1, Math.min(1.75, dpr)]}
           frameloop={hidden ? "never" : "always"}
-          camera={{ position: [0.34, 5.28, 1.16], fov: 38, near: 0.1, far: 50 }}
+          camera={{ position: [0.05, 5.2, 1.15], fov: 38, near: 0.1, far: 50 }}
           gl={{
             antialias: true,
             powerPreference: "high-performance",
