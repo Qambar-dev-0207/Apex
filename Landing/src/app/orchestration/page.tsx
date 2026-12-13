@@ -1,25 +1,20 @@
 import type { Metadata } from "next";
 import Navbar from "../../components/Navbar";
-import OrchestrationSection from "../../components/OrchestrationSection";
+import HowItWorksSection from "../../components/HowItWorksSection";
 import Footer from "../../components/Footer";
 
 export const metadata: Metadata = {
-  title: "Orchestration Pipeline | APEX Agent Framework",
+  title: "How it works | APEX",
   description:
-    "Five deterministic dispatch stages connecting pre-LLM filtering, DAG planning, model routing, and rollback verification.",
-  openGraph: {
-    title: "Orchestration Pipeline | APEX Agent Framework",
-    description:
-      "From natural-language prompt to dependency-ordered Task DAG execution and verified file rollback.",
-  },
+    "Five ordered stages from intent filtering and task graph compilation to deterministic file verification.",
 };
 
 export default function OrchestrationPage() {
   return (
-    <div className="min-h-screen bg-[#0A0B0D] text-[#EEF0F5] font-sans selection:bg-[#FF5A26] selection:text-[#0A0B0D] flex flex-col justify-between">
+    <div className="min-h-screen bg-graph-paper text-[#111111] flex flex-col justify-between relative z-10">
       <Navbar />
-      <main className="w-full flex-1">
-        <OrchestrationSection />
+      <main id="main-content" className="w-full flex-1">
+        <HowItWorksSection />
       </main>
       <Footer />
     </div>

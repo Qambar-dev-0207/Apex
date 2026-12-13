@@ -1,47 +1,45 @@
 @import "tailwindcss";
 
 @theme {
-  --color-bg-base: #0A0B0D;
-  --color-bg-surface: #101216;
-  --color-bg-raised: #171A20;
-  --color-text-primary: #EEF0F5;
-  --color-text-secondary: #A8B0BE;
-  --color-text-muted: #848D9C;
-  --color-hairline: rgba(238, 240, 245, 0.09);
-  --color-hairline-strong: rgba(238, 240, 245, 0.2);
-  --color-accent: #FF5A26;
-  --color-accent-hover: #FF6E40;
-  --color-positive: #4CC38A;
-  --color-negative: #F06469;
-  --color-warning: #E5A93C;
-  --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --color-paper: #F4F1EA;
+  --color-paper-tint: #EAE5DA;
+  --color-paper-grid: #D2D6DC;
+  --color-ink: #111111;
+  --color-ink-soft: #33373E;
+  --color-pencil: #525760;
+  --color-red-pen: #B91C2E;
+  --font-display: var(--font-display), Georgia, serif;
+  --font-sans: var(--font-body), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-note: var(--font-note), cursive;
 }
 
 @layer base {
   :root {
-    --bg-base: #0A0B0D;
-    --bg-surface: #101216;
-    --bg-raised: #171A20;
-    --text-primary: #EEF0F5;
-    --text-secondary: #A8B0BE;
-    --text-muted: #848D9C;
-    --hairline: rgba(238, 240, 245, 0.09);
-    --hairline-strong: rgba(238, 240, 245, 0.2);
-    --accent: #FF5A26;
-    --accent-hover: #FF6E40;
-    --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+    --paper: #F4F1EA;
+    --paper-tint: #EAE5DA;
+    --paper-grid: #D2D6DC;
+    --ink: #111111;
+    --ink-soft: #33373E;
+    --pencil: #525760;
+    --pencil-line: #7B8089;
+    --red-pen: #B91C2E;
+    --hairline: rgba(17, 17, 17, 0.16);
+    --hairline-strong: rgba(17, 17, 17, 0.85);
+    --shadow-ink: 4px 4px 0 var(--ink);
   }
 
   html {
     scroll-behavior: smooth;
+    scroll-padding-top: 84px;
+    background-color: var(--paper);
+    color: var(--ink);
   }
 
-  html,
   body {
-    background-color: #0A0B0D;
-    color: #EEF0F5;
-    font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-body), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     overflow-x: hidden;
     min-height: 100vh;
     -webkit-font-smoothing: antialiased;
@@ -53,62 +51,217 @@
   }
 }
 
-/* Scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: #0A0B0D;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(238, 240, 245, 0.16);
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(238, 240, 245, 0.28);
+/* Crisp Museum Graph Paper Grid */
+.bg-graph-paper {
+  background-color: var(--paper);
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      rgba(17, 17, 17, 0.045) 0,
+      rgba(17, 17, 17, 0.045) 1px,
+      transparent 1px,
+      transparent 24px
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(17, 17, 17, 0.045) 0,
+      rgba(17, 17, 17, 0.045) 1px,
+      transparent 1px,
+      transparent 24px
+    );
 }
 
-.font-code {
-  font-family: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+/* Precision diagonal ink hatching */
+.ink-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(17, 17, 17, 0.06) 0,
+    rgba(17, 17, 17, 0.06) 1px,
+    transparent 1px,
+    transparent 6px
+  );
+}
+
+/* Editorial Typographic Roles */
+.font-display {
+  font-family: var(--font-display), Georgia, serif;
+  font-weight: 400 !important;
+  letter-spacing: -0.02em;
+  line-height: 1.03;
+}
+
+.font-note {
+  font-family: var(--font-note), Georgia, serif;
+  letter-spacing: 0.01em;
+}
+
+.font-mono-label {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.font-terminal {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-prose {
+  font-family: var(--font-body), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.62;
+  max-width: 66ch;
+  text-wrap: pretty;
+}
+
+.font-ui {
+  font-family: var(--font-body), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* AA+ Accessible Focus Ring */
+/* Clean Architectural Card & Control Primitives (NO distorted 255px borders) */
+.ink-panel {
+  background-color: var(--paper);
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.ink-panel-flat {
+  background-color: var(--paper);
+  border: 1px solid rgba(17, 17, 17, 0.22);
+  border-radius: 6px;
+}
+
+.ink-slab {
+  background-color: var(--ink);
+  color: var(--paper);
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+}
+
+/* Studio Buttons */
+.ink-btn-primary {
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+  background-color: var(--ink);
+  color: var(--paper);
+  transition: transform 110ms ease, background-color 110ms ease, box-shadow 110ms ease;
+}
+
+.ink-btn-primary:hover {
+  background-color: #242424;
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 var(--red-pen);
+}
+
+.ink-btn-primary:active {
+  transform: translate(0, 0);
+  box-shadow: none;
+}
+
+.ink-btn {
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+  background-color: var(--paper);
+  color: var(--ink);
+  transition: transform 110ms ease, background-color 110ms ease, color 110ms ease, box-shadow 110ms ease;
+}
+
+.ink-btn:hover {
+  background-color: var(--ink);
+  color: var(--paper);
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 rgba(17, 17, 17, 0.25);
+}
+
+.ink-btn:active {
+  transform: translate(0, 0);
+  box-shadow: none;
+}
+
+/* Clean draw-on stroke animation */
+@keyframes strokeDraw {
+  from { stroke-dashoffset: 320; }
+  to { stroke-dashoffset: 0; }
+}
+
+.ink-draw-on {
+  stroke-dasharray: 320;
+  stroke-dashoffset: 0;
+  animation: strokeDraw 600ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+/* Studio 12-col desktop / 8-col tablet / 4-col mobile container */
+.studio-container {
+  width: 100%;
+  max-width: 1400px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+@media (min-width: 768px) {
+  .studio-container {
+    padding-left: 32px;
+    padding-right: 32px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .studio-container {
+    padding-left: 56px;
+    padding-right: 56px;
+  }
+}
+
+/* Accessible 2px focus ring with offset */
 a:focus-visible,
 button:focus-visible,
+input:focus-visible,
+summary:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid #FF6E40;
+  outline: 2px solid var(--red-pen);
   outline-offset: 2px;
 }
 
-/* Structural Hairline Grid Surface */
-.grid-hairline-bg {
-  background-size: 48px 48px;
-  background-image:
-    linear-gradient(to right, rgba(238, 240, 245, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(238, 240, 245, 0.03) 1px, transparent 1px);
+.panel-ink a:focus-visible,
+.panel-ink button:focus-visible,
+.panel-ink [tabindex]:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
 }
 
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
+@media (forced-colors: active) {
+  .ink-panel,
+  .ink-slab,
+  .ink-btn,
+  .ink-btn-primary {
+    forced-color-adjust: auto;
+  }
+  a:focus-visible,
+  button:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .ink-draw-on {
+    animation: none !important;
+  }
+  .ink-btn:hover,
+  .ink-btn-primary:hover {
+    transform: none !important;
+  }
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
   }
 }

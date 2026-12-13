@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "APEX — Local-first Python agent framework with snapshot rollback";
+export const alt = "APEX — Local-first multi-agent Python framework with checkpoint rollback";
 export const size = {
   width: 1200,
   height: 630,
@@ -17,53 +17,51 @@ export default function OpenGraphImage() {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          backgroundColor: "#0A0B0D",
-          color: "#EEF0F5",
+          backgroundColor: "#F4F1EA",
+          color: "#111111",
           padding: "64px",
-          border: "1px solid rgba(238,240,245,0.12)",
-          fontFamily: "sans-serif",
+          fontFamily: "Georgia, serif",
+          border: "8px solid #111111",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-            <div
-              style={{
-                width: "36px",
-                height: "36px",
-                borderRadius: "8px",
-                backgroundColor: "#171A20",
-                border: "1px solid rgba(238,240,245,0.16)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "#FF5A26",
-                fontSize: "20px",
-                fontWeight: 600,
-              }}
-            >
-              A
-            </div>
-            <span style={{ fontSize: "24px", fontWeight: 600, letterSpacing: "-0.02em" }}>
-              APEX Agent Framework
-            </span>
-          </div>
-          <span
-            style={{
-              fontSize: "18px",
-              color: "#848D9C",
-              fontFamily: "monospace",
-            }}
-          >
-            Python 3.10+ · MIT
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            borderBottom: "2px solid #111111",
+            paddingBottom: "20px",
+            fontFamily: "sans-serif",
+          }}
+        >
+          <span style={{ fontSize: "26px", fontWeight: 700, letterSpacing: "-0.02em" }}>
+            APEX
+          </span>
+          <span style={{ fontSize: "18px", color: "#525760" }}>
+            Python 3.10+ · MIT License
           </span>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "20px", maxWidth: "960px" }}>
-          <div style={{ fontSize: "56px", fontWeight: 500, lineHeight: 1.08, letterSpacing: "-0.03em" }}>
-            A local-first agent framework that rolls back its own mistakes
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "20px",
+            maxWidth: "980px",
+          }}
+        >
+          <div
+            style={{
+              fontSize: "62px",
+              fontWeight: 500,
+              lineHeight: 1.03,
+              letterSpacing: "-0.03em",
+            }}
+          >
+            An agent framework that checks its work and undoes its mistakes.
           </div>
-          <div style={{ fontSize: "24px", color: "#A8B0BE", lineHeight: 1.4 }}>
-            Task DAG orchestration, guarded file edits, AST compression, and SHA-256 snapshot recovery.
+          <div style={{ fontSize: "24px", color: "#33373E", lineHeight: 1.45, fontFamily: "sans-serif" }}>
+            Dependency task graphs, local and cloud model routing, and pre-write file checkpoint rollback.
           </div>
         </div>
 
@@ -72,15 +70,14 @@ export default function OpenGraphImage() {
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            paddingTop: "24px",
-            borderTop: "1px solid rgba(238,240,245,0.1)",
-            fontFamily: "monospace",
-            fontSize: "18px",
-            color: "#A8B0BE",
+            borderTop: "2px solid #111111",
+            paddingTop: "20px",
+            fontSize: "20px",
+            fontFamily: "sans-serif",
           }}
         >
-          <span>$ git clone https://github.com/Qambar-dev-0207/Apex.git &amp;&amp; python main.py --tui</span>
-          <span style={{ color: "#FF5A26" }}>apex-livid-six.vercel.app</span>
+          <span style={{ color: "#B91C2E", fontWeight: 600 }}>Checkpoint rollback via backups/harness_&lt;ts&gt;/</span>
+          <span style={{ color: "#111111" }}>github.com/Qambar-dev-0207/Apex</span>
         </div>
       </div>
     ),

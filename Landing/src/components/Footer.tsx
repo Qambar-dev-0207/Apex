@@ -1,87 +1,39 @@
-"use client";
-
-import { ArrowUpRight } from "lucide-react";
-
-const FOOTER_LINKS = [
-  { label: "Architecture", href: "#architecture" },
-  { label: "Orchestration", href: "#orchestration" },
-  { label: "Topology", href: "#topology" },
-  { label: "Recovery", href: "#evolution" },
-  { label: "Benchmarks", href: "#evals" },
-  { label: "Quickstart", href: "#quickstart" },
-];
+import { Doodle } from "./DoodleSprite";
 
 export default function Footer() {
-  const scrollTo = (href: string, e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!href.startsWith("#")) return;
-    e.preventDefault();
-    document.getElementById(href.slice(1))?.scrollIntoView({ behavior: "smooth" });
-  };
-
   return (
-    <footer className="w-full bg-[#0A0B0D] border-t border-[rgba(238,240,245,0.09)] text-[#A8B0BE]" aria-label="Footer">
-      <div className="max-w-[1360px] mx-auto border-x border-[rgba(238,240,245,0.09)] px-4 sm:px-6 lg:px-8 py-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
-        <div className="flex flex-wrap items-center gap-3">
-          <a
-            href="#hero"
-            onClick={(e) => scrollTo("#hero", e)}
-            className="text-[15px] font-semibold text-[#EEF0F5] hover:text-white transition-colors duration-150"
-          >
-            APEX
-          </a>
-          <span className="text-[#848D9C]">·</span>
-          <span className="text-[13px] text-[#848D9C]">
-            Local-first Python agent framework by{" "}
+    <footer
+      className="panel-paper w-full bg-[#F4F1EA] text-[#111111] border-t-[1.5px] border-[#111111]"
+      aria-label="Footer"
+    >
+      <div className="studio-container py-8">
+        <div className="grid grid-cols-4 md:grid-cols-8 lg:grid-cols-12 gap-x-6 gap-y-4 items-center">
+          <div className="col-span-4 md:col-span-4 lg:col-span-5 flex flex-wrap items-center gap-4">
             <a
-              href="https://github.com/Qambar-dev-0207"
+              href="https://github.com/Qambar-dev-0207/Apex"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#A8B0BE] hover:text-[#EEF0F5] underline underline-offset-4 decoration-[rgba(238,240,245,0.2)]"
+              className="inline-flex items-center min-h-[44px] font-ui font-medium text-[14.5px] text-[#111111] underline underline-offset-4 decoration-[rgba(17,17,17,0.35)] hover:text-[#B91C2E]"
             >
-              Qambar
+              github.com/Qambar-dev-0207/Apex
             </a>
-          </span>
-          <span className="text-[#848D9C]">·</span>
-          <span className="font-code text-[12px] text-[#848D9C]">MIT License</span>
-        </div>
 
-        <nav aria-label="Footer navigation">
-          <ul className="flex flex-wrap items-center gap-5 sm:gap-6 text-[13px]">
-            {FOOTER_LINKS.map((link) => (
-              <li key={link.href}>
-                <a
-                  href={link.href}
-                  onClick={(e) => scrollTo(link.href, e)}
-                  className="text-[#A8B0BE] hover:text-[#EEF0F5] transition-colors duration-150"
-                >
-                  {link.label}
-                </a>
-              </li>
-            ))}
-            <li>
-              <a
-                href="https://github.com/Qambar-dev-0207/Apex/blob/main/docs/EVALUATIONS.md"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[#A8B0BE] hover:text-[#EEF0F5] transition-colors duration-150"
-              >
-                <span>EVALUATIONS.md</span>
-                <ArrowUpRight size={13} strokeWidth={1.5} className="text-[#848D9C]" aria-hidden="true" />
-              </a>
-            </li>
-            <li>
-              <a
-                href="https://github.com/Qambar-dev-0207/Apex"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[#EEF0F5] hover:text-[#FF6E40] transition-colors duration-150 font-medium"
-              >
-                <span>GitHub</span>
-                <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
-              </a>
-            </li>
-          </ul>
-        </nav>
+            <div className="flex items-center gap-2 text-[#525760]" aria-hidden="true">
+              <Doodle id="doodle-smiley" className="w-5 h-5" />
+              <Doodle id="doodle-heart" className="w-4 h-4 text-[#B91C2E]" />
+              <Doodle id="doodle-star-5" className="w-4 h-4" />
+            </div>
+          </div>
+
+          <div className="col-span-4 md:col-span-4 lg:col-span-7 flex flex-wrap items-center md:justify-end gap-x-6 gap-y-2">
+            <span className="font-note text-[22px] text-[#111111]">
+              Mohammed Qambar Syed
+            </span>
+            <span className="font-mono-label text-[11px] font-medium px-2.5 py-0.5 border border-[rgba(17,17,17,0.3)] rounded-[4px] bg-[#EAE5DA] text-[#111111]">
+              Python 3.10+ · MIT License
+            </span>
+          </div>
+        </div>
       </div>
     </footer>
   );

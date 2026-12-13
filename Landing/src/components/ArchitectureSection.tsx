@@ -1,225 +1,152 @@
-"use client";
-
-import { Layers, Database, ShieldCheck, Terminal } from "lucide-react";
-
-interface SubsystemCard {
-  num: string;
-  name: string;
-  module: string;
-  summary: string;
-  items: string[];
-  icon: typeof Layers;
-}
-
-const SUBSYSTEMS: SubsystemCard[] = [
+const TIERS = [
   {
-    num: "01",
-    name: "Routing & planning",
-    module: "src/core/reflex.py · src/models/thinking_path.py",
-    summary:
-      "Fast pre-LLM regex and intent-prototype matching avoids model calls on trivial commands; complex goals compile into acyclic ExecutionPlans.",
-    icon: Layers,
-    items: [
-      "Reflex regex pre-filter (< 10 µs match for greetings & slash commands)",
-      "Speculative PrefetchBundle (memory, AST, workspace) with waste gating",
-      "Plan schema coercion validating acyclic step dependencies (dep < step.id)",
-    ],
+    tier: "Tier 1: Cognition",
+    job: "Filters trivial prompts locally, builds acyclic task graphs, runs assumption-probing critique, and estimates interaction load.",
+    components: "Reflex router, ThinkingPath DAG planner, ThinkPartner, GeniusMode critique, Cognitive load tracker",
   },
   {
-    num: "02",
-    name: "Memory & AST context",
-    module: "src/services/memory.py · src/services/code_compass.py",
-    summary:
-      "Combines short-term session history (Redis with local JSON fallback) with local ChromaDB vectors and Tree-sitter/Python AST signature maps.",
-    icon: Database,
-    items: [
-      "Session state: Redis with automatic fallback to data/session_history.json",
-      "Semantic store: ChromaDB DefaultEmbeddingFunction (384-d local ONNX)",
-      "CodeCompass: AST signature index at 5%–12% of raw source token size",
-    ],
+    tier: "Tier 2: Persistence",
+    job: "Maintains working session state with local disk fallback, summarizes long histories, caches semantic queries, and isolates project memory.",
+    components: "RedisManager (with JSON fallback), ChromaManager, ResponseCache, CodeCompass AST index, WorkspaceManager",
   },
   {
-    num: "03",
-    name: "AgentHarness & tools",
-    module: "src/core/harness.py · src/tools/registry.py",
-    summary:
-      "Executes multi-step tool calls inside project-scoped boundaries with pre-write snapshots, atomic multi-edits, and protected-path blocks.",
-    icon: ShieldCheck,
-    items: [
-      "BLOCKED_PATHS guard rejects writes to .git/, .env, id_rsa, and .ssh/",
-      "Auto-snapshot on first write per file into backups/harness_<timestamp>/",
-      "Atomic multi_edit aborts all chunks if any old_string match fails",
-    ],
+    tier: "Tier 3: Execution",
+    job: "Runs independent task graph steps concurrently, isolates generated code in sandboxes, handles fallback models, and coordinates multi-agent blackboards.",
+    components: "ParallelExecutor TaskGroup, SandboxExecutor, TertiaryReasoningClient, CodingPipeline, ResponseAssembler, Swarm",
   },
   {
-    num: "04",
-    name: "CLI & Armory HUD",
-    module: "main.py · docs/tui.md",
-    summary:
-      "Interactive Rich terminal interface with an optional Textual Armory HUD (--tui), live CPU/RAM vitals, and 60+ slash commands.",
-    icon: Terminal,
-    items: [
-      "Default Rich REPL or full-screen Textual Armory HUD (python main.py --tui)",
-      "Direct shell passthrough (!cmd) and /harness, /swarm, /forge commands",
-      "Windows 11 AppLauncher with exact hash, semantic alias, and fuzzy matching",
-    ],
+    tier: "Tier 4: Sensory & evolution",
+    job: "Monitors host CPU and memory load, logs SQLite spend telemetry, extracts screen and audio context, and executes guarded multi-file edits with rollback.",
+    components: "AgentHarness (35 tools), SelfEvolver & KnowledgeForge, HardwareMonitor, Telemetry, Retina vision, Armory HUD",
   },
 ];
 
-const DAG_TOOLS = [
-  "filesystem",
-  "shell",
-  "git",
-  "python_executor",
-  "code_compass",
-  "knowledge_forge",
-  "swarm",
-  "think_partner",
-  "mcp",
-  "vision",
-  "web_search",
-  "web_fetch",
-  "workspace",
-  "diff",
-  "codebase_index",
-  "app_launcher",
-  "desktop_control",
-  "hardware",
-  "todo",
-  "weather",
-  "api_connector",
-  "research_swarm",
-];
-
-const HARNESS_TOOL_GROUPS = [
-  {
-    group: "Filesystem (10)",
-    tools: "view, write, edit, multi_edit, create_dir, delete, list_dir, tree, glob, grep",
-  },
-  {
-    group: "Shell, Git & Tasks (6)",
-    tools: "bash, git, diff_preview, todo_add, todo_list, todo_done",
-  },
-  {
-    group: "Search, AST & System (19)",
-    tools:
-      "web_search, web_fetch, code_compass, codebase_index, vision_ocr, app_launcher, hardware_vitals, memory_query, done, +10 workspace & MCP schemas",
-  },
+const REAL_LAYERS = [
+  { id: "L1", name: "Reflex and intent router", job: "Local regex and embedding pre-filter", module: "src/core/reflex.py" },
+  { id: "L3", name: "ThinkingPath orchestrator", job: "Dependency-ordered task graph planner", module: "src/models/thinking_path.py" },
+  { id: "L14", name: "Socratic reasoning gate", job: "Surfaces unstated assumptions before execution", module: "src/services/think_partner.py" },
+  { id: "L17", name: "Proactive ThinkPartner", job: "Six collaborative planning and debate modes", module: "src/services/think_partner.py" },
+  { id: "L18", name: "Steelman and Genius critique", job: "Adversarial counter-argument review pass", module: "src/services/genius_mode.py" },
+  { id: "L22", name: "Emotional core and load", job: "Adjusts response density to session cadence", module: "src/services/cognitive.py" },
+  { id: "L2", name: "Hybrid memory manager", job: "Session history plus semantic vector store", module: "src/services/memory.py" },
+  { id: "L9", name: "Summarize-before-drop", job: "Compresses older turns past history cap", module: "src/services/memory.py" },
+  { id: "L10", name: "Knowledge graph map", job: "Links entities and decisions in JSON", module: "src/services/cognitive_graph.py" },
+  { id: "L12", name: "Semantic response cache", job: "Cosine cache skipping duplicate LLM calls", module: "src/services/memory.py" },
+  { id: "L13", name: "AST Code Compass", job: "Extracts compact Python and code symbol maps", module: "src/services/code_compass.py" },
+  { id: "L24", name: "Workspace isolation", job: "Scopes memories and directives per project", module: "src/tools/workspace.py" },
+  { id: "L4", name: "Parallel TaskGroup executor", job: "Runs independent graph branches concurrently", module: "src/routers/router.py" },
+  { id: "L5B", name: "Isolated code sandbox", job: "Timeout-limited subprocess code execution", module: "src/tools/sandbox.py" },
+  { id: "L6", name: "3-tier brain failover", job: "Retries failed plans via OpenRouter fallback", module: "src/models/fallback_path.py" },
+  { id: "L7", name: "3-stage coding pipeline", job: "Spec, implementation, and LLM test validation", module: "src/services/coding.py" },
+  { id: "L8", name: "Response assembler", job: "Formats tree views, diffs, and vitals", module: "src/services/delivery.py" },
+  { id: "L10B", name: "Multi-agent swarm", job: "Coordinator and specialists sharing a blackboard", module: "src/services/swarm.py" },
+  { id: "L20", name: "SelfEvolver and KnowledgeForge", job: "Paper ingestion and gated proposal queue", module: "src/services/self_evolution.py" },
+  { id: "L21", name: "Autonomous AgentHarness", job: "35-tool loop with backups and rollback", module: "src/core/harness.py" },
+  { id: "L11", name: "Hardware monitor", job: "Reads host CPU, RAM, and GPU load", module: "src/tools/hardware.py" },
+  { id: "L15", name: "SQLite telemetry", job: "Tracks token counts, USD spend, and tool status", module: "src/core/telemetry.py" },
+  { id: "L16", name: "Retina vision and audio", job: "OCR, image Q&A, and Whisper transcription", module: "src/tools/vision.py" },
+  { id: "L19", name: "TimeContext, hooks, and mascot", job: "Session hooks, time prefix, and pixel sprite", module: "src/core/time_context.py" },
 ];
 
 export default function ArchitectureSection() {
   return (
     <section
       id="architecture"
-      className="w-full bg-[#0A0B0D] border-b border-[rgba(238,240,245,0.09)]"
-      aria-label="System Architecture"
+      className="panel-paper w-full text-[#111111] border-b border-[rgba(17,17,17,0.16)]"
+      aria-label="Architecture"
     >
-      <div className="max-w-[1360px] mx-auto border-x border-[rgba(238,240,245,0.09)]">
-        {/* Section Header */}
-        <div className="p-6 sm:p-8 lg:p-10 border-b border-[rgba(238,240,245,0.09)] flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <div className="max-w-[660px]">
-            <div className="font-code text-[12px] text-[#848D9C] mb-2">
-              <span className="text-[#FF5A26]">03</span> · System architecture
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-medium text-[#EEF0F5] tracking-[-0.02em]">
-              Four exposed subsystems, zero hidden state
+      <div className="studio-container py-16 md:py-24">
+        <div className="grid grid-cols-4 md:grid-cols-8 lg:grid-cols-12 gap-x-8 gap-y-10 mb-14">
+          {/* Cols 1-4: Clean Editorial Intro */}
+          <div className="col-span-4 md:col-span-8 lg:col-span-4">
+            <div className="w-12 h-[2px] bg-[#111111] mb-4" aria-hidden="true" />
+            <h2 className="font-display text-[clamp(32px,3.6vw,48px)] text-[#111111] mb-4">
+              Architec<span className="italic text-[#B91C2E]">ture</span>
             </h2>
-          </div>
-          <p className="text-[14px] text-[#A8B0BE] max-w-[440px]">
-            Every capability maps directly to a Python module in src/, with explicit registries for DAG planning and autonomous harness execution.
-          </p>
-        </div>
-
-        {/* 2x2 Subsystem Grid (all visible, no hidden accordions) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 border-b border-[rgba(238,240,245,0.09)]">
-          {SUBSYSTEMS.map((sub, idx) => {
-            const Icon = sub.icon;
-            const borderClasses = [
-              "md:border-r border-b",
-              "border-b",
-              "md:border-r border-b md:border-b-0",
-              "",
-            ][idx];
-
-            return (
-              <div
-                key={sub.num}
-                className={`p-6 sm:p-8 bg-[#0A0B0D] hover:bg-[#101216] transition-colors duration-150 border-[rgba(238,240,245,0.09)] ${borderClasses}`}
-              >
-                <div className="flex items-start justify-between gap-3 mb-4">
-                  <div className="flex items-center gap-3">
-                    <span className="w-8 h-8 rounded-lg bg-[#171A20] border border-[rgba(238,240,245,0.1)] flex items-center justify-center shrink-0">
-                      <Icon size={16} strokeWidth={1.5} className="text-[#A8B0BE]" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <h3 className="text-[16px] font-medium text-[#EEF0F5]">
-                        <span className="font-code text-[#FF5A26] mr-2">{sub.num}</span>
-                        {sub.name}
-                      </h3>
-                      <div className="font-code text-[12px] text-[#848D9C]">{sub.module}</div>
-                    </div>
-                  </div>
-                </div>
-
-                <p className="text-[14px] text-[#A8B0BE] leading-[1.6] mb-4">{sub.summary}</p>
-
-                <ul className="space-y-2 pt-3 border-t border-[rgba(238,240,245,0.08)]">
-                  {sub.items.map((item) => (
-                    <li key={item} className="flex items-start gap-2.5 text-[13px] text-[#EEF0F5]/90 leading-[1.5]">
-                      <span className="font-code text-[#FF5A26] mt-0.5 select-none" aria-hidden="true">
-                        –
-                      </span>
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Enumerated Tool Surfaces */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 bg-[#101216]">
-          <div className="lg:col-span-7 p-6 sm:p-8 lg:border-r border-b lg:border-b-0 border-[rgba(238,240,245,0.09)]">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <h3 className="text-[15px] font-medium text-[#EEF0F5]">
-                22 canonical DAG tools
-              </h3>
-              <span className="font-code text-[12px] text-[#848D9C]">src/tools/registry.py</span>
-            </div>
-            <p className="text-[13px] text-[#848D9C] mb-4">
-              Registered in ToolRegistry and auto-injected into the planner prompt block so tool schemas stay synchronized with code.
+            <p className="font-prose text-[16.5px] text-[#111111] mb-3">
+              APEX is organized into four runtime tiers and 24 mapped Python modules registered in src/ui/layers.py.
             </p>
-            <div className="flex flex-wrap gap-1.5">
-              {DAG_TOOLS.map((tool) => (
-                <code
-                  key={tool}
-                  className="font-code text-[12px] px-2 py-1 rounded bg-[#171A20] border border-[rgba(238,240,245,0.09)] text-[#A8B0BE]"
-                >
-                  {tool}
-                </code>
-              ))}
-            </div>
+            <p className="font-prose text-[15px] text-[#525760]">
+              Historical docs number layers L1 through L24 while omitting L5 and adding L5B and L10B; the ledger below lists all 24 active modules.
+            </p>
           </div>
 
-          <div className="lg:col-span-5 p-6 sm:p-8">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <h3 className="text-[15px] font-medium text-[#EEF0F5]">
-                35 AgentHarness function schemas
-              </h3>
-              <span className="font-code text-[12px] text-[#848D9C]">src/core/harness.py</span>
-            </div>
-            <div className="space-y-3">
-              {HARNESS_TOOL_GROUPS.map((g) => (
-                <div
-                  key={g.group}
-                  className="p-3 rounded-lg bg-[#0A0B0D] border border-[rgba(238,240,245,0.08)]"
-                >
-                  <div className="text-[13px] font-medium text-[#EEF0F5] mb-1">{g.group}</div>
-                  <div className="font-code text-[12px] text-[#848D9C] leading-[1.5]">{g.tools}</div>
+          {/* Cols 5-12: Clean Ruled Four-Tier Stack */}
+          <div className="col-span-4 md:col-span-8 lg:col-span-8 border-t-[1.5px] border-[#111111]">
+            {TIERS.map((item) => (
+              <div
+                key={item.tier}
+                className="py-6 border-b border-[rgba(17,17,17,0.16)] grid grid-cols-1 md:grid-cols-12 gap-4"
+              >
+                <div className="md:col-span-4">
+                  <h3 className="font-display italic font-medium text-[20px] text-[#111111]">
+                    {item.tier}
+                  </h3>
                 </div>
-              ))}
-            </div>
+                <div className="md:col-span-8 space-y-2">
+                  <p className="font-prose text-[15.5px] text-[#111111]">{item.job}</p>
+                  <p className="font-mono-label text-[12px] text-[#525760]">{item.components}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Clean 24-row Ruled Notebook Table */}
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h3 className="font-mono-label font-semibold text-[13px] uppercase text-[#111111]">
+              Module inventory — src/ui/layers.py
+            </h3>
+            <span className="font-note text-[19px] text-[#B91C2E]">
+              24 registered Python files
+            </span>
+          </div>
+          <div
+            className="overflow-x-auto ink-panel"
+            tabIndex={0}
+            role="region"
+            aria-label="Module inventory table"
+          >
+            <table className="w-full text-left border-collapse tabular-nums">
+              <thead>
+                <tr className="border-b-[1.5px] border-[#111111] ink-hatch">
+                  <th scope="col" className="py-3 px-4 font-mono-label font-semibold text-[11.5px] uppercase text-[#111111] bg-[#F4F1EA]">
+                    Layer
+                  </th>
+                  <th scope="col" className="py-3 px-4 font-mono-label font-semibold text-[11.5px] uppercase text-[#111111] bg-[#F4F1EA]">
+                    Subsystem
+                  </th>
+                  <th scope="col" className="py-3 px-4 font-mono-label font-semibold text-[11.5px] uppercase text-[#111111] bg-[#F4F1EA]">
+                    What it does
+                  </th>
+                  <th scope="col" className="py-3 px-4 font-mono-label font-semibold text-[11.5px] uppercase text-[#111111] bg-[#F4F1EA]">
+                    Module path
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {REAL_LAYERS.map((layer) => (
+                  <tr
+                    key={layer.id}
+                    className="border-b border-[rgba(17,17,17,0.12)] last:border-b-0"
+                  >
+                    <td className="py-2.5 px-4 font-mono-label font-semibold text-[12px] text-[#B91C2E] whitespace-nowrap">
+                      {layer.id}
+                    </td>
+                    <td className="py-2.5 px-4 font-ui font-medium text-[14px] text-[#111111] whitespace-nowrap">
+                      {layer.name}
+                    </td>
+                    <td className="py-2.5 px-4 font-prose text-[14.5px] text-[#33373E]">
+                      {layer.job}
+                    </td>
+                    <td className="py-2.5 px-4 font-terminal text-[12.5px] text-[#525760] whitespace-nowrap">
+                      {layer.module}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
