@@ -2,7 +2,9 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
+import { subscribeLoadState, updateLoadMilestone } from "../lib/loadCoordinator";
 import { publishScrollUpdate } from "../lib/scrollStore";
+import FilmSlateLoader from "./FilmSlateLoader";
 import StoryboardHUD from "./StoryboardHUD";
 import StoryboardShots from "./StoryboardShots";
 
@@ -52,13 +54,19 @@ function detectAutoStatic(): boolean {
 export default function StoryboardShell({ heroSlot }: { heroSlot: React.ReactNode }) {
   const [manualReduce, setManualReduce] = useState(false);
   const [desktopStatic, setDesktopStatic] = useState(false);
-  const [canvasReady, setCanvasReady] = useState(false);
   const [mounted3D, setMounted3D] = useState(false);
   const [hero3DReady, setHero3DReady] = useState(false);
   const [nativeScrollActive, setNativeScrollActive] = useState(false);
+  const [forceFallbackHero, setForceFallbackHero] = useState(false);
 
   const isStatic = manualReduce || desktopStatic;
-  const hero3DActive = !isStatic && !nativeScrollActive && mounted3D && hero3DReady;
+  const hero3DActive = !isStatic && !nativeScrollActive && !forceFallbackHero && mounted3D && hero3DReady;
+
+  useEffect(() => {
+    return subscribeLoadState((s) => {
+      if (s.forceFallbackHero) setForceFallbackHero(true);
+    });
+  }, []);
 
   useEffect(() => {
     const evaluate = () => {
@@ -77,7 +85,6 @@ export default function StoryboardShell({ heroSlot }: { heroSlot: React.ReactNod
 
       if (!shouldStatic) {
         setMounted3D(true);
-        requestAnimationFrame(() => setCanvasReady(true));
       } else {
         setMounted3D(false);
         setHero3DReady(false);
@@ -132,31 +139,19 @@ export default function StoryboardShell({ heroSlot }: { heroSlot: React.ReactNod
         Skip to install command
       </a>
 
-      {/* Lightweight Pen-Drawn Loader visible briefly between first paint & deferred WebGL chunk */}
-      {!isStatic && !nativeScrollActive && !canvasReady && (
-        <div
-          aria-hidden="true"
-          className="fixed bottom-16 right-6 z-20 pointer-events-none flex items-center gap-2 paper-veil px-2.5 py-1"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <path
-              d="M3 21 L10 14 L20 4 L17 1 L7 11 Z"
-              stroke="#111111"
-              strokeWidth="1.5"
-              className="pen-loader-stroke"
-            />
-          </svg>
-          <span className="font-mono-label text-[10px] uppercase text-[#525760]">
-            3D DESK
-          </span>
-        </div>
-      )}
+      {/* Film Slate Preloader Overlay */}
+      <FilmSlateLoader isStaticMode={isStatic || nativeScrollActive} />
 
       {/* Lazy-Mounted WebGL Desk Scene & Lenis/GSAP Scroll Coordinator (desktop capable only) */}
-      {mounted3D && !isStatic && (
+      {mounted3D && !isStatic && !forceFallbackHero && (
         <>
           <SmoothScrollEngine runwayId="storyboard-runway" />
-          <CheckpointScene3D onHeroReady={() => setHero3DReady(true)} />
+          <CheckpointScene3D
+            onHeroReady={() => {
+              setHero3DReady(true);
+              updateLoadMilestone({ heroReady: true });
+            }}
+          />
           <PenNibCursor />
         </>
       )}

@@ -3,13 +3,23 @@
 class PenAudioEngine {
   private ctx: AudioContext | null = null;
   private enabled = false;
+  private userGestured = false;
   private lastStrokeAt = 0;
 
   isEnabled(): boolean {
     return this.enabled;
   }
 
+  hasUserGesture(): boolean {
+    return this.userGestured;
+  }
+
+  markUserGesture(): void {
+    this.userGestured = true;
+  }
+
   toggle(): boolean {
+    this.userGestured = true;
     this.enabled = !this.enabled;
     if (this.enabled) {
       this.ensureContext();
@@ -84,6 +94,48 @@ class PenAudioEngine {
     filter.connect(gain);
     gain.connect(ctx.destination);
     src.start();
+  }
+
+  /** Crisp film-slate clapperboard wooden snap (plays only if SFX is ON and a user gesture occurred). */
+  playSlateClack(): void {
+    if (!this.enabled || !this.userGestured) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const dur = 0.055;
+    const count = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, count, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < count; i++) {
+      const env = Math.exp((-i / count) * 9);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(1450, now);
+    filter.Q.setValueAtTime(2.2, now);
+
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(320, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.04);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+
+    src.connect(filter);
+    filter.connect(gain);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    osc.start(now);
+    osc.stop(now + 0.055);
   }
 }
 

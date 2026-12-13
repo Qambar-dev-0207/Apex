@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
+import { updateLoadMilestone } from "../lib/loadCoordinator";
 import { getEffectiveProgress, scrollStore } from "../lib/scrollStore";
 import { getStageRect } from "../lib/stageStore";
 
@@ -849,6 +850,7 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
   const [debugMode, setDebugMode] = useState(false);
 
   useEffect(() => {
+    updateLoadMilestone({ chunkLoaded: true });
     const raf = requestAnimationFrame(() => {
       if (window.location.search.includes("debug=1")) {
         setDebugMode(true);
@@ -862,6 +864,57 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
     };
   }, []);
 
+  const handleCreated = async ({
+    gl,
+    scene,
+    camera,
+  }: {
+    gl: THREE.WebGLRenderer;
+    scene: THREE.Scene;
+    camera: THREE.Camera;
+  }) => {
+    updateLoadMilestone({ chunkLoaded: true });
+
+    try {
+      if (typeof gl.compileAsync === "function") {
+        await gl.compileAsync(scene, camera);
+      } else {
+        gl.compile(scene, camera);
+      }
+    } catch {
+      try {
+        gl.compile(scene, camera);
+      } catch {}
+    }
+    updateLoadMilestone({ shadersCompiled: true });
+
+    // Pre-warm one offscreen frame each for Shot 01 and Shot 02 so first scroll frame cannot hitch
+    try {
+      const rt = new THREE.WebGLRenderTarget(64, 64);
+      const warmCam = camera.clone() as THREE.PerspectiveCamera;
+      const savedTarget = gl.getRenderTarget();
+
+      for (const frac of [0, 0.14]) {
+        const s = getShotState(frac);
+        const solved = solveCameraFromFraming(s.framing, 1440, 900, {
+          subjectYawY: s.subjectYawY,
+          shakeOffset: [0, 0, 0],
+        });
+        warmCam.fov = solved.fov;
+        warmCam.position.set(solved.cameraPos[0], solved.cameraPos[1], solved.cameraPos[2]);
+        warmCam.lookAt(solved.target[0], solved.target[1], solved.target[2]);
+        warmCam.updateMatrixWorld();
+        warmCam.updateProjectionMatrix();
+        gl.setRenderTarget(rt);
+        gl.render(scene, warmCam);
+      }
+
+      gl.setRenderTarget(savedTarget);
+      rt.dispose();
+    } catch {}
+    updateLoadMilestone({ warmFramesRendered: true });
+  };
+
   return (
     <>
       <div
@@ -869,6 +922,7 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
         aria-hidden="true"
       >
         <Canvas
+          onCreated={handleCreated}
           dpr={[1, Math.min(1.75, dpr)]}
           frameloop={hidden ? "never" : "always"}
           camera={{ position: [0.05, 5.2, 1.15], fov: 38, near: 0.1, far: 50 }}

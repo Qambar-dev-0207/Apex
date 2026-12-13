@@ -5,6 +5,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { Html, Text } from "@react-three/drei";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import * as THREE from "three";
+import { getLoadState } from "../lib/loadCoordinator";
 import { scrollToShot, getEffectiveProgress } from "../lib/scrollStore";
 import { clamp01, getShotState, INSTALL_COMMAND, REPO_URL, SHOTS } from "../lib/shots";
 import { createInkTextRevealMaterial } from "../lib/sketchMaterials";
@@ -168,8 +169,8 @@ export default function HeroSheetSurface({
       (tapeRightRef.current.material as THREE.MeshBasicMaterial).opacity = 0.74 * sheetFaceFade;
     }
 
-    // 2. First-load ~1.2s ink-in baseline reveal (plays once) followed by pen red underline (1.2s -> 1.65s)
-    if (readyFiredRef.current && introStartRef.current === null) {
+    // 2. First-load ~1.2s ink-in baseline reveal starts ONLY AFTER loader has cleared & unlocked intro
+    if (readyFiredRef.current && introStartRef.current === null && getLoadState().introUnlocked) {
       introStartRef.current = state.clock.elapsedTime;
     }
 

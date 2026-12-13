@@ -5,6 +5,7 @@ import { ReactLenis, useLenis } from "lenis/react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { publishScrollUpdate, scrollStore } from "../lib/scrollStore";
+import { getLoadState, subscribeLoadState } from "../lib/loadCoordinator";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -15,6 +16,18 @@ function LenisGsapBridge({ runwayId }: { runwayId: string }) {
     if (!lenis) return;
 
     scrollStore.lenis = lenis;
+    if (!getLoadState().loaderFinished) {
+      lenis.stop();
+    }
+    const unsubLoad = subscribeLoadState((s) => {
+      if (!s.loaderFinished) {
+        lenis.stop();
+      } else {
+        lenis.start();
+        ScrollTrigger.refresh();
+      }
+    });
+
     lenis.on("scroll", ScrollTrigger.update);
 
     const tick = (time: number) => {
@@ -24,6 +37,7 @@ function LenisGsapBridge({ runwayId }: { runwayId: string }) {
     gsap.ticker.lagSmoothing(0);
 
     return () => {
+      unsubLoad();
       gsap.ticker.remove(tick);
       lenis.off("scroll", ScrollTrigger.update);
       if (scrollStore.lenis === lenis) {
