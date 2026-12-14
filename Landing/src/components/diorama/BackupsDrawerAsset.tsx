@@ -8,6 +8,7 @@ import {
 } from "../../lib/dioramaMaterials";
 import { DRAWER_DATA } from "../../lib/dioramaWorld";
 import { PaperBoxEdges } from "./PaperPrimitives";
+import { CopyArcTrailVfx, PaperDustVfx } from "./DioramaVfx";
 
 export interface BackupsDrawerAssetProps {
   /** Index 0..3 highlighted tab (e.g. CKPT 01..04) */
@@ -135,6 +136,14 @@ export function BackupsDrawerAsset({
           </mesh>
           <PaperBoxEdges width={0.96} height={0.38} depth={0.025} color="#151B28" />
         </group>
+      )}
+
+      {/* Dashed ink trajectory + paper flecks for shutil.copy2() extraction */}
+      {ext > 0.02 && (
+        <>
+          <CopyArcTrailVfx progress={ext} />
+          <PaperDustVfx active spreadX={0.5} height={0.6} position={[arcX * 0.4, 0.45, 0.18]} />
+        </>
       )}
     </group>
   );

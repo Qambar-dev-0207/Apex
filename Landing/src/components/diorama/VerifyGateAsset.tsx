@@ -4,6 +4,7 @@ import React, { useEffect, useMemo } from "react";
 import { buildGateSignTexture } from "../../lib/dioramaMaterials";
 import { GATE_DATA } from "../../lib/dioramaWorld";
 import { PaperBoxEdges } from "./PaperPrimitives";
+import { InkBurstVfx } from "./DioramaVfx";
 
 export type VerifyGateState = "idle" | "pass" | "fail";
 
@@ -105,10 +106,11 @@ export function VerifyGateAsset({
             <boxGeometry args={[0.26, 0.036, 0.02]} />
             <meshBasicMaterial color="#151B28" toneMapped={false} />
           </mesh>
+          <InkBurstVfx variant="pass" progress={0.68} position={[0, 0.02, 0]} scale={0.55} />
         </group>
       )}
 
-      {/* Fail State: Red X + Bouncing "REJECTED" Stamp */}
+      {/* Fail State: Red X + Bouncing "REJECTED" Stamp + Red Impact Splatter */}
       {gateState === "fail" && (
         <group>
           <group position={[0, 0.78, 0.12]}>
@@ -134,6 +136,14 @@ export function VerifyGateAsset({
               <planeGeometry args={[0.86, 0.24]} />
               <meshBasicMaterial map={rejTex} toneMapped={false} />
             </mesh>
+          </group>
+          <group position={[0.12, 0.34 + bounceLift, 0.11]} rotation={[Math.PI / 2, 0, 0]}>
+            <InkBurstVfx
+              variant="fail"
+              progress={0.45 + stampBounce * 0.45}
+              position={[0, 0, 0]}
+              scale={0.95}
+            />
           </group>
         </group>
       )}

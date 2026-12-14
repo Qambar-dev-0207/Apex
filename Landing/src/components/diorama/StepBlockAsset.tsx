@@ -10,6 +10,7 @@ import {
 } from "../../lib/dioramaMaterials";
 import { BlockStateSkin, StepBlockSpec } from "../../lib/dioramaWorld";
 import { PaperBoxEdges, PaperPlaneEdges } from "./PaperPrimitives";
+import { InkBurstVfx, PaperDustVfx } from "./DioramaVfx";
 
 export interface StepBlockAssetProps {
   spec: StepBlockSpec;
@@ -22,6 +23,8 @@ export interface StepBlockAssetProps {
   cloudLift?: number;
   showSnapTag?: boolean;
   showModelBadge?: boolean;
+  /** 0..1 ink-burst progress on impact transitions (fail/verified/pinned) */
+  vfxBurst?: number;
   position?: [number, number, number];
   rotation?: [number, number, number];
   scale?: number;
@@ -39,6 +42,7 @@ export function StepBlockAsset({
   cloudLift,
   showSnapTag = false,
   showModelBadge = true,
+  vfxBurst = 0.72,
   position = [0, 0, 0],
   rotation = [0, 0, 0],
   scale = 1,
@@ -282,6 +286,21 @@ export function StepBlockAsset({
           </group>
         )}
       </group>
+
+      {/* Stepped stop-motion dust flecks around suspended cloud blocks */}
+      {isCloud && effectiveLift > 0.12 && (
+        <PaperDustVfx active spreadX={0.7} height={0.85} position={[0, effectiveLift * 0.4, 0]} />
+      )}
+
+      {/* Deterministic ink-on-paper impact splatters & starbursts */}
+      {(skin === "failed" || skin === "verified" || isPinned) && vfxBurst > 0.02 && (
+        <InkBurstVfx
+          variant={skin === "failed" ? "fail" : isPinned ? "pin" : "pass"}
+          progress={vfxBurst}
+          position={[0, tileCenterY + 0.18, 0]}
+          scale={skin === "failed" ? 0.92 : 0.76}
+        />
+      )}
     </group>
   );
 }

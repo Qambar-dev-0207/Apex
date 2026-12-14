@@ -11,6 +11,7 @@ import { StepBlockAsset } from "../../../components/diorama/StepBlockAsset";
 import { VerifyGateAsset, VerifyGateState } from "../../../components/diorama/VerifyGateAsset";
 import { BackupsDrawerAsset } from "../../../components/diorama/BackupsDrawerAsset";
 import { FileTileAsset } from "../../../components/diorama/FileTileAsset";
+import { penAudio } from "../../../lib/penAudio";
 
 const SKIN_DESCRIPTIONS: Record<BlockStateSkin, string> = {
   planned: "Pencil grey dashed outline",
@@ -27,6 +28,37 @@ export default function DioramaGalleryPage() {
   const [gateState, setGateState] = useState<VerifyGateState>("fail");
   const [copyExtract, setCopyExtract] = useState(0.62);
   const [fileMode, setFileMode] = useState<"pristine" | "edited" | "failed" | "restored">("failed");
+  const [sfxOn, setSfxOn] = useState(false);
+
+  const toggleSfx = () => {
+    const next = penAudio.toggle();
+    setSfxOn(next);
+  };
+
+  const triggerPassSfx = () => {
+    penAudio.markUserGesture();
+    setGateState("pass");
+    setFileMode("restored");
+    penAudio.playGatePassTick();
+  };
+
+  const triggerFailSfx = () => {
+    penAudio.markUserGesture();
+    setGateState("fail");
+    setFileMode("failed");
+    penAudio.playGateRejectSlam();
+  };
+
+  const triggerCopySfx = () => {
+    penAudio.markUserGesture();
+    setCopyExtract(0.72);
+    penAudio.playCopyWhoosh();
+  };
+
+  const triggerPinSfx = () => {
+    penAudio.markUserGesture();
+    penAudio.playPushpinSnap();
+  };
 
   return (
     <main className="min-h-screen bg-[#F4F1EA] text-[#111111] px-6 py-8 max-w-[1440px] mx-auto">
@@ -39,8 +71,43 @@ export default function DioramaGalleryPage() {
             APEX Diorama Core Props &amp; State Skins
           </h1>
         </div>
-        <div className="font-mono-label text-[12px] text-[#525760]">
-          1.0 × 0.7 × 0.4 paper-craft blocks · matte ink/paper · zero gloss
+        <div className="flex flex-wrap items-center gap-3 font-mono-label text-[12px] text-[#525760]">
+          <span>1.0 × 0.7 × 0.4 paper-craft blocks · matte ink VFX &amp; Web Audio SFX</span>
+          <button
+            type="button"
+            onClick={toggleSfx}
+            className="border border-[#111111] px-3 py-1 bg-[#F4F1EA] text-[#111111] cursor-pointer font-semibold"
+          >
+            {sfxOn ? "SFX ON" : "SFX OFF"}
+          </button>
+          <button
+            type="button"
+            onClick={triggerPinSfx}
+            className="border border-[#111111] px-2.5 py-1 bg-[#F4F1EA] text-[#111111] cursor-pointer"
+          >
+            Pin Snap
+          </button>
+          <button
+            type="button"
+            onClick={triggerPassSfx}
+            className="border border-[#111111] px-2.5 py-1 bg-[#F4F1EA] text-[#111111] cursor-pointer"
+          >
+            Gate Pass
+          </button>
+          <button
+            type="button"
+            onClick={triggerFailSfx}
+            className="border border-[#B91C2E] px-2.5 py-1 bg-[#FDF0F1] text-[#B91C2E] cursor-pointer"
+          >
+            Fail Slam
+          </button>
+          <button
+            type="button"
+            onClick={triggerCopySfx}
+            className="border border-[#111111] px-2.5 py-1 bg-[#F4F1EA] text-[#111111] cursor-pointer"
+          >
+            copy2() Arc
+          </button>
         </div>
       </header>
 
