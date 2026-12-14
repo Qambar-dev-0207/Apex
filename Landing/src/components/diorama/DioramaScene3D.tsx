@@ -20,6 +20,7 @@ import { penAudio } from "../../lib/penAudio";
 import { StepBlockAsset } from "./StepBlockAsset";
 import { BackupsDrawerAsset } from "./BackupsDrawerAsset";
 import { FileTileAsset } from "./FileTileAsset";
+import { VerifyGateAsset } from "./VerifyGateAsset";
 import { AnatomyBlockBeat } from "./AnatomyBlockBeat";
 import { DependencyCords } from "./DependencyCords";
 import { PaperBoxEdges, PaperPlaneEdges } from "./PaperPrimitives";
@@ -51,15 +52,17 @@ export function DioramaScene3D() {
   );
   const lastBucketKeyRef = useRef<string>("");
   const lastPinnedCountRef = useRef<number>(0);
+  const lastVerifiedCountRef = useRef<number>(0);
   const lastTabIdxRef = useRef<number>(-1);
 
   const blockGroupRefs = useRef<(THREE.Group | null)[]>([]);
   const projBox = useMemo(() => new THREE.Box3(), []);
   const projVec = useMemo(() => new THREE.Vector3(), []);
 
-  // Pre-cached persistent textures for PLAN sheet note, lane sign, tags & snap copy tile
+  // Pre-cached persistent textures for PLAN sheet note, lane signs, tags & snap copy tile
   const planNoteTex = useMemo(() => buildPlanNoteTexture(), []);
   const snapStationTex = useMemo(() => buildGateSignTexture("SNAPSHOT", "station"), []);
+  const runStationTex = useMemo(() => buildGateSignTexture("RUN", "station"), []);
   const snapCopyTex = useMemo(
     () => buildFileTileTexture({ editProgress: 0, failed: false, restored: false }),
     []
@@ -75,6 +78,7 @@ export function DioramaScene3D() {
 
   useEffect(() => () => planNoteTex.dispose(), [planNoteTex]);
   useEffect(() => () => snapStationTex.dispose(), [snapStationTex]);
+  useEffect(() => () => runStationTex.dispose(), [runStationTex]);
   useEffect(() => () => snapCopyTex.dispose(), [snapCopyTex]);
   useEffect(() => {
     return () => {
@@ -107,6 +111,12 @@ export function DioramaScene3D() {
           if (lastTabIdxRef.current !== -1) penAudio.playPaperRustle(0.9);
           lastTabIdxRef.current = w.drawer.activeTabIdx;
         }
+
+        const verCount = w.blocks.filter((b) => b.skin === "verified").length;
+        if (w.shotIndex === 3 && verCount > lastVerifiedCountRef.current) {
+          penAudio.playGatePassTick();
+        }
+        lastVerifiedCountRef.current = verCount;
       }
     }
 
@@ -201,9 +211,9 @@ export function DioramaScene3D() {
         labelOpacity={worldSnapshot.anatomy.labelOpacity}
       />
 
-      {/* LAYER 2: HARNESS LANE Desk Mat & Station Signpost (Snapshot in Shot 03) */}
+      {/* LAYER 2: HARNESS LANE Desk Mat & Station Signpost (SNAPSHOT in Shot 03 / RUN in Shot 04) */}
       {worldSnapshot.lane.visible && (
-        <group position={[0, 0.008, 0.08]}>
+        <group position={[0, 0.008, worldSnapshot.shotIndex === 3 ? -0.02 : 0.08]}>
           <mesh rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[3.05, 0.56]} />
             <meshBasicMaterial color="#EAE3D2" transparent opacity={0.58} toneMapped={false} />
@@ -229,7 +239,36 @@ export function DioramaScene3D() {
               <PaperBoxEdges width={0.72} height={0.21} depth={0.025} color="#151B28" />
             </group>
           )}
+
+          {worldSnapshot.lane.activeStation === "RUN" && (
+            <group position={[-1.08, 0.24, 0.06]}>
+              <mesh position={[0, -0.14, 0]}>
+                <cylinderGeometry args={[0.014, 0.014, 0.28, 8]} />
+                <meshBasicMaterial color="#151B28" toneMapped={false} />
+              </mesh>
+              <mesh position={[0, 0.03, 0]}>
+                <boxGeometry args={[0.56, 0.2, 0.025]} />
+                <meshBasicMaterial color="#F4F1EA" toneMapped={false} />
+              </mesh>
+              <mesh position={[0, 0.03, 0.015]}>
+                <planeGeometry args={[0.54, 0.185]} />
+                <meshBasicMaterial map={runStationTex} toneMapped={false} />
+              </mesh>
+              <PaperBoxEdges width={0.56} height={0.2} depth={0.025} color="#151B28" />
+            </group>
+          )}
         </group>
+      )}
+
+      {/* Verify Gate Arch spanning lane right end */}
+      {worldSnapshot.verifyGate.visible && (
+        <VerifyGateAsset
+          gateState={worldSnapshot.verifyGate.gateState}
+          stampBounce={worldSnapshot.verifyGate.stampBounce}
+          position={worldSnapshot.verifyGate.position}
+          rotation={[0, -0.4, 0]}
+          scale={0.56}
+        />
       )}
 
       {/* Dependency Cords connecting Block[i] -> Block[i+1] in topological order */}
@@ -294,7 +333,7 @@ export function DioramaScene3D() {
           copyExtract={worldSnapshot.drawer.copyExtract}
           position={worldSnapshot.drawer.position}
           rotation={[0, 0.24, 0]}
-          scale={0.68}
+          scale={worldSnapshot.shotIndex === 3 ? 0.54 : 0.68}
         />
       )}
 

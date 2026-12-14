@@ -255,11 +255,11 @@ function CheckpointStackWorld({
     }
 
     // --- 1. Update Subject Geometries Purely From Scroll Progress ---
-    const inDioramaPhase2 = activeIndex === 1 || activeIndex === 2;
+    const inDioramaPhase = activeIndex >= 1 && activeIndex <= 3;
     let drawCount = 0;
     if (activeIndex === 0) {
       drawCount = Math.round(clamp01(localProgress * 1.4) * 5);
-    } else if (!inDioramaPhase2 && activeIndex >= 2 && (activeIndex <= 4 || (activeIndex === 5 && !shot06Enabled))) {
+    } else if (!inDioramaPhase && activeIndex >= 4 && (activeIndex === 4 || (activeIndex === 5 && !shot06Enabled))) {
       drawCount = 10;
     } else {
       drawCount = 0;
@@ -299,8 +299,14 @@ function CheckpointStackWorld({
       } else if (activeIndex === 2) {
         penRef.current.position.set(1.38 + jitterX, 0.32 + jitterY, 0.58);
         penRef.current.visible = true;
-      } else if (activeIndex <= 3) {
-        penRef.current.position.set(1.25 + jitterX, 0.4 + jitterY, 0.65);
+      } else if (activeIndex === 3) {
+        // Track pen nib directly onto FileTile src/calc.py lines ([0.68, 0, 0.68]) while Step 3 executes
+        const writingU = clamp01((localProgress - 0.48) / 0.32);
+        const isWriting = localProgress >= 0.46 && localProgress <= 0.84;
+        const penX = isWriting ? lerpNum(0.46, 0.88, writingU) : 1.32;
+        const penZ = isWriting ? (writingU < 0.5 ? 0.62 : 0.72) : 0.72;
+        const penY = isWriting ? 0.24 : 0.36;
+        penRef.current.position.set(penX + jitterX, penY + jitterY, penZ);
         penRef.current.visible = true;
       } else if (activeIndex === 5 && shot06Enabled) {
         penRef.current.position.set(0.68 + jitterX, 0.35 + jitterY, 0.12);
@@ -312,7 +318,7 @@ function CheckpointStackWorld({
     }
 
     if (copySheetRef.current) {
-      if (!inDioramaPhase2 && activeIndex === 2) {
+      if (!inDioramaPhase && activeIndex === 2) {
         const cycle = localProgress * 3.99;
         const frac = cycle - Math.floor(cycle);
         const peelLift = Math.sin(frac * Math.PI) * 0.48;
@@ -344,7 +350,7 @@ function CheckpointStackWorld({
     nodeGroupRefs.current.forEach((grp, idx) => {
       if (!grp) return;
       const showNodes =
-        !inDioramaPhase2 &&
+        !inDioramaPhase &&
         activeIndex >= 1 &&
         (activeIndex <= 4 || (activeIndex === 5 && !shot06Enabled));
       if (!showNodes) {
@@ -432,12 +438,12 @@ function CheckpointStackWorld({
     });
 
     if (tether1Ref.current) {
-      tether1Ref.current.visible = cloudLift > 0.02;
+      tether1Ref.current.visible = !inDioramaPhase && cloudLift > 0.02;
       tether1Ref.current.scale.set(1, Math.max(0.01, cloudLift), 1);
       tether1Ref.current.position.set(NODE_X[1], 0.03 + cloudLift * 0.5, 0);
     }
     if (tether2Ref.current) {
-      tether2Ref.current.visible = cloudLift > 0.02;
+      tether2Ref.current.visible = !inDioramaPhase && cloudLift > 0.02;
       tether2Ref.current.scale.set(1, Math.max(0.01, cloudLift), 1);
       tether2Ref.current.position.set(NODE_X[2], 0.03 + cloudLift * 0.5, 0);
     }
@@ -455,7 +461,7 @@ function CheckpointStackWorld({
     }
 
     if (activeSheetGroupRef.current) {
-      if (inDioramaPhase2 || (activeIndex === 5 && shot06Enabled)) {
+      if (inDioramaPhase || (activeIndex === 5 && shot06Enabled)) {
         activeSheetGroupRef.current.visible = false;
       } else if (activeIndex === 5) {
         const tearPhase = clamp01(localProgress / 0.44);
@@ -514,7 +520,7 @@ function CheckpointStackWorld({
       const hidePlaceholderForShot07 = shot07Enabled && activeIndex === 6;
       const hidePlaceholderForShot08 = shot08Enabled && activeIndex === 7;
       stackGroupRef.current.visible =
-        !inDioramaPhase2 &&
+        !inDioramaPhase &&
         !hidePlaceholderForShot06 &&
         !hidePlaceholderForShot07 &&
         !hidePlaceholderForShot08;
@@ -837,7 +843,7 @@ function CheckpointStackWorld({
           ))}
         </group>
 
-        {/* Shots 02-06 Unified Paper-Craft Diorama (Phase 2: Shots 02-03 active) */}
+        {/* Shots 02-06 Unified Paper-Craft Diorama (Phase 3: Shots 02-04 active) */}
         <DioramaScene3D />
 
         {/* Shot 06: Progress-Driven Rewind & Checkpointed Recovery Scene (behind ?sheets=06 flag) */}

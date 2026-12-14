@@ -239,20 +239,27 @@ export interface DioramaWorldState {
     failed: boolean;
     restored: boolean;
   };
+  /** VERIFY GATE arch across lane */
+  verifyGate: {
+    visible: boolean;
+    position: [number, number, number];
+    gateState: "idle" | "pass" | "fail";
+    stampBounce: number;
+  };
   /** Active label list currently legible in frame (for HUD/test max<=6 enforcement) */
   visibleLabels: string[];
 }
 
 /**
  * Pure function mapping global scroll progress p in [0..1] to every 3D object's transform & state.
- * Currently handles Shots 02 (idx=1) and 03 (idx=2); Shots 04-06 expand in Phases 3-4.
+ * Currently handles Shots 02 (idx=1), 03 (idx=2), and 04 (idx=3); Shots 05-06 expand in Phase 4.
  */
 export function evaluateDioramaWorld(
   shotIndex: number,
   localProgress: number
 ): DioramaWorldState {
   const lp = clamp01(localProgress);
-  const active = shotIndex === 1 || shotIndex === 2;
+  const active = shotIndex >= 1 && shotIndex <= 3;
 
   const defaultBlocks: BlockRuntimeState[] = STEP_BLOCKS.map((_, i) => ({
     visible: false,
@@ -289,6 +296,7 @@ export function evaluateDioramaWorld(
         failed: false,
         restored: false,
       },
+      verifyGate: { visible: false, position: [1.04, 0.01, 0.02], gateState: "idle", stampBounce: 0 },
       visibleLabels: [],
     };
   }
@@ -381,11 +389,13 @@ export function evaluateDioramaWorld(
         failed: false,
         restored: false,
       },
+      verifyGate: { visible: false, position: [1.04, 0.01, 0.02], gateState: "idle", stampBounce: 0 },
       visibleLabels,
     };
   }
 
-  // ── SHOT 03: SNAPSHOT (tags tie onto blocks -> slide into backups/harness_ts/, file tile duplicates into drawer)
+  if (shotIndex === 2) {
+    // ── SHOT 03: SNAPSHOT (tags tie onto blocks -> slide into backups/harness_ts/, file tile duplicates into drawer)
   const settleT = easeOutCubic(lp / 0.25);
   const planY = lerp(0.46, 0.12, settleT);
 
@@ -486,12 +496,129 @@ export function evaluateDioramaWorld(
       failed: false,
       restored: false,
     },
+    verifyGate: { visible: false, position: [1.04, 0.01, 0.02], gateState: "idle", stampBounce: 0 },
     visibleLabels: [
       "SNAPSHOT",
       "backups/harness_ts/",
       `0${activeTabIdx + 1}`,
       curSnap.label,
       FILE_TILE_DATA.filename,
+    ],
+  };
+  }
+
+  // ── SHOT 04: RUN (LOCAL grounded vs CLOUD lifted on 3 strings, pen edits src/calc.py, 3 of 5 pass VERIFY gate)
+  const runSlots: readonly [number, number][] = [
+    [-0.96, -0.54], // 1. Inspect (local)
+    [-0.12, -0.54], // 2. Plan DAG (cloud)
+    [0.72, -0.54], // 3. Edit file (cloud)
+    [0.44, 0.08], // 4. Verify (local, queued before gate)
+    [-0.32, 0.08], // 5. Run checks (local, queued)
+  ];
+
+  // Sequential pass windows for first 3 blocks; block 4 begins running near end (0.84..1.0)
+  const stepWindows: readonly [number, number][] = [
+    [0.02, 0.24],
+    [0.26, 0.50],
+    [0.52, 0.80],
+    [0.84, 1.15],
+    [1.10, 1.30],
+  ];
+
+  const cloudLiftAmt = easeOutCubic(lp / 0.24) * 0.36;
+
+  // Verify gate opens ("pass") + black tick whenever steps 1, 2, or 3 finish passing VERIFY
+  const inPassWindow =
+    (lp >= 0.16 && lp <= 0.27) ||
+    (lp >= 0.42 && lp <= 0.53) ||
+    (lp >= 0.72 && lp <= 0.88);
+  const gateState: "idle" | "pass" | "fail" = inPassWindow ? "pass" : "idle";
+
+  const blocks: BlockRuntimeState[] = STEP_BLOCKS.map((spec, idx) => {
+    const [wStart, wEnd] = stepWindows[idx];
+    const isCloud = spec.route === "cloud";
+    const liftY = isCloud ? cloudLiftAmt : 0;
+
+    let skin: BlockStateSkin = "planned";
+    let runProg = 0;
+    let burst = 0;
+
+    if (idx < 3) {
+      if (lp >= wEnd) {
+        skin = "verified";
+        runProg = 1;
+        burst = clamp01((lp - wEnd) / 0.12);
+      } else if (lp >= wStart) {
+        skin = "running";
+        runProg = clamp01((lp - wStart) / Math.max(0.01, wEnd - wStart));
+      }
+    } else if (idx === 3 && lp >= 0.84) {
+      skin = "running";
+      runProg = clamp01((lp - 0.84) / 0.3);
+    }
+
+    // Gentle lane forward advance along X as Block 4 approaches VERIFY
+    const advanceX =
+      idx === 3 && lp >= 0.84 ? lerp(0, 0.14, clamp01((lp - 0.84) / 0.16)) : 0;
+
+    return {
+      visible: true,
+      position: [runSlots[idx][0] + advanceX, 0.02, runSlots[idx][1]],
+      scale: 0.6,
+      foldY: 1,
+      skin,
+      runProgress: runProg,
+      restoreProgress: 1,
+      cloudLift: liftY,
+      showSnapTag: false,
+      showModelBadge: idx === 0 || idx === 1 || idx === 2 || idx === 3,
+      vfxBurst: burst,
+    };
+  });
+
+  // Pen writes the real edit onto src/calc.py while Block 3 ("3. Edit file") executes
+  const editProgress = clamp01((lp - 0.50) / 0.28);
+
+  const activeStepIdx = lp < 0.26 ? 0 : lp < 0.52 ? 1 : lp < 0.84 ? 2 : 3;
+
+  return {
+    active: true,
+    shotIndex,
+    localProgress: lp,
+    anatomy: { active: false, explode: 0, labelOpacity: 0 },
+    planSheet: { visible: false, y: 0.12, opacity: 0, showUntouchedNote: false },
+    cordsProgress: 1,
+    lane: { visible: true, activeStation: "RUN" },
+    blocks,
+    flyingTag: { visible: false, label: "SNAP 03", position: [0, 0, 0], rotationZ: 0 },
+    drawer: {
+      visible: true,
+      position: [-1.04, 0.0, 0.62],
+      activeTabIdx: 3,
+      copyExtract: 0,
+    },
+    snapCopyTile: { visible: false, position: [0, 0, 0], rotation: [0, 0, 0], scale: 0.6 },
+    fileTile: {
+      visible: true,
+      position: [0.76, 0.0, 0.72],
+      scale: 0.66,
+      editProgress,
+      failed: false,
+      restored: false,
+    },
+    verifyGate: {
+      visible: true,
+      position: [1.14, 0.01, 0.1],
+      gateState,
+      stampBounce: 0,
+    },
+    visibleLabels: [
+      "RUN",
+      "VERIFY",
+      "local",
+      "cloud",
+      FILE_TILE_DATA.filename,
+      STEP_BLOCKS[activeStepIdx].label,
     ],
   };
 }
