@@ -208,6 +208,7 @@ function CheckpointStackWorld({
   const tether2Ref = useRef<THREE.Mesh>(null);
   const penRef = useRef<THREE.Group>(null);
   const penBandMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const fpsAccumRef = useRef({ frames: 0, time: 0, lastFps: 60 });
 
   useEffect(() => {
     return () => {
@@ -241,6 +242,38 @@ function CheckpointStackWorld({
   useFrame((state, delta) => {
     const camera = state.camera;
     const dt = Math.min(delta, 0.05);
+    fpsAccumRef.current.frames += 1;
+    fpsAccumRef.current.time += Math.max(delta, 0.001);
+    if (fpsAccumRef.current.time >= 0.5) {
+      const fpsVal = Math.round(fpsAccumRef.current.frames / fpsAccumRef.current.time);
+      fpsAccumRef.current.lastFps = fpsVal;
+      fpsAccumRef.current.frames = 0;
+      fpsAccumRef.current.time = 0;
+      const perfMem = (
+        performance as unknown as { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }
+      ).memory;
+      (
+        window as unknown as {
+          __APEX_PERF_METRICS__?: {
+            fps: number;
+            dpr: number;
+            geometries: number;
+            textures: number;
+            calls: number;
+            triangles: number;
+            usedJSHeapMB: number | null;
+          };
+        }
+      ).__APEX_PERF_METRICS__ = {
+        fps: fpsVal,
+        dpr: Number(state.gl.getPixelRatio().toFixed(2)),
+        geometries: state.gl.info.memory.geometries,
+        textures: state.gl.info.memory.textures,
+        calls: state.gl.info.render.calls,
+        triangles: state.gl.info.render.triangles,
+        usedJSHeapMB: perfMem ? Number((perfMem.usedJSHeapSize / (1024 * 1024)).toFixed(2)) : null,
+      };
+    }
     const p = getEffectiveProgress();
     const s = getShotState(p);
     const { activeIndex, localProgress, easedProgress } = s;

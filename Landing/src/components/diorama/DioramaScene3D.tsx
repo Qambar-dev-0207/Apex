@@ -63,6 +63,7 @@ export function DioramaScene3D() {
   const lastCopyActiveRef = useRef<boolean>(false);
 
   const blockGroupRefs = useRef<(THREE.Group | null)[]>([]);
+  const anatomyGroupRef = useRef<THREE.Group | null>(null);
   const projBox = useMemo(() => new THREE.Box3(), []);
   const projVec = useMemo(() => new THREE.Vector3(), []);
 
@@ -180,9 +181,14 @@ export function DioramaScene3D() {
     // Measure projected screen width (px) of every visible Step Block for >= 120px Playwright gate
     const widths: number[] = [];
     if (w.active) {
-      blockGroupRefs.current.forEach((grp, idx) => {
-        const b = w.blocks[idx];
-        if (!grp || !b?.visible) return;
+      const candidates: (THREE.Group | null)[] = w.anatomy.active
+        ? [anatomyGroupRef.current, ...blockGroupRefs.current]
+        : blockGroupRefs.current;
+
+      candidates.forEach((grp, idx) => {
+        const isAnatomyCandidate = w.anatomy.active && idx === 0;
+        const b = w.anatomy.active ? w.blocks[Math.max(0, idx - 1)] : w.blocks[idx];
+        if (!grp || (!isAnatomyCandidate && !b?.visible)) return;
         grp.updateMatrixWorld(true);
         projBox.setFromObject(grp);
         if (projBox.isEmpty()) return;
@@ -266,6 +272,7 @@ export function DioramaScene3D() {
         visible={worldSnapshot.anatomy.active}
         explode={worldSnapshot.anatomy.explode}
         labelOpacity={worldSnapshot.anatomy.labelOpacity}
+        groupRef={anatomyGroupRef}
       />
 
       {/* LAYER 2: HARNESS LANE Desk Mat & Station Signpost (SNAPSHOT in Shot 03 / RUN in Shot 04) */}

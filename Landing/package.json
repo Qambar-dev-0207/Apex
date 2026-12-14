@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "test:camera": "node tests/camera-framing.mjs",
-    "build": "npm run test:camera && next build --webpack",
+    "test:diorama": "node tests/diorama-sources.mjs",
+    "build": "npm run test:camera && npm run test:diorama && next build --webpack",
     "start": "next start",
     "lint": "eslint"
   },

@@ -17,6 +17,7 @@ export interface AnatomyBlockBeatProps {
   explode: number;
   labelOpacity: number;
   position?: [number, number, number];
+  groupRef?: React.RefObject<THREE.Group | null>;
 }
 
 const LAYER_OFFSETS = [0.72, 0.32, -0.04, -0.34] as const;
@@ -31,8 +32,10 @@ export function AnatomyBlockBeat({
   explode,
   labelOpacity,
   position = [-0.34, 0.06, 0.06],
+  groupRef,
 }: AnatomyBlockBeatProps) {
-  const rootRef = useRef<THREE.Group>(null);
+  const internalRef = useRef<THREE.Group>(null);
+  const rootRef = groupRef ?? internalRef;
   const blockSpec = STEP_BLOCKS[0];
 
   const topTex = useMemo(() => buildStepBlockTopTexture(blockSpec, "pinned", 1), [blockSpec]);

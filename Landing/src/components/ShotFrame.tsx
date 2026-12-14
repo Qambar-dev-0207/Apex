@@ -106,14 +106,14 @@ export default function ShotFrame({
             data-stage-shot={shot.index}
             aria-hidden="true"
             className={`order-1 w-full flex items-center justify-center ${
-              isFirst ? "h-[90px] md:h-[26svh]" : "h-[90px] md:h-[26svh]"
+              isStatic ? "h-auto py-1 lg:h-auto" : "min-h-[150px] h-auto md:h-[26svh]"
             } ${
               isStageTop || isStageCenter
-                ? "lg:h-[44svh]"
-                : "lg:col-span-7 lg:h-[62svh] " + (isStageLeft ? "lg:order-1" : "lg:order-2")
+                ? isStatic ? "lg:h-auto" : "lg:h-[44svh]"
+                : `lg:col-span-7 ${isStatic ? "lg:h-auto" : "lg:h-[62svh]"} ` + (isStageLeft ? "lg:order-1" : "lg:order-2")
             }`}
           >
-            <div className="static-artwork-slot w-full max-h-full overflow-hidden">
+            <div className="static-artwork-slot w-full">
               <StaticShotArtwork shotIndex={shot.index} />
             </div>
           </div>
