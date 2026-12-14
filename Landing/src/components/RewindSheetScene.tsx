@@ -15,16 +15,15 @@ import {
   getRewindBeat,
 } from "../lib/rewind";
 import {
-  buildArcBadgeTexture,
-  buildCleanSnap03Texture,
-  buildExternalApiSlipTexture,
-  buildTabTexture,
-  buildTornScrapTexture,
-  createDamagedTearSheetMaterial,
-} from "../lib/rewindMaterials";
-import {
-  createGroupDocumentSheetMaterial,
-} from "../lib/noteSheetRenderer";
+  bakeArcBadgeInkSheet,
+  bakeCleanSnap03InkSheet,
+  bakeExternalApiInkSheet,
+  bakeTabInkSheet,
+  bakeTornScrapInkSheet,
+} from "../lib/inkSheetBakers";
+import { BakedSheetResult, inkVramTracker } from "../lib/inkPipeline";
+import { createInkNotebookMaterial } from "../lib/inkShaderMaterial";
+import { createDamagedTearSheetMaterial } from "../lib/rewindMaterials";
 import { createSketchNodeMaterial, createWobblyInkMaterial } from "../lib/sketchMaterials";
 
 const NODE_X = [-1.05, -0.52, 0.0, 0.52, 1.05] as const;
@@ -86,7 +85,7 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
     const neg = new THREE.EdgesGeometry(ng);
     const scg = new THREE.BoxGeometry(0.62, 0.01, 0.28);
     const asg = new THREE.BoxGeometry(0.76, 0.014, 0.35);
-    const bg = new THREE.PlaneGeometry(0.72, 0.17);
+    const bg = new THREE.BoxGeometry(0.72, 0.014, 0.17);
 
     // Bezier retrieval dashed segments from stack slot 03 right tab to desk top center
     const curve = new THREE.QuadraticBezierCurve3(
@@ -135,8 +134,16 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
   const ghostMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
   const arcMatRef = useRef<THREE.LineBasicMaterial | null>(null);
   const tickMatRef = useRef<THREE.LineBasicMaterial | null>(null);
-  const badgeMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
   const copyAlphaRef = useRef({ value: 1 });
+  const badgeAlphaRef = useRef({ value: 0 });
+  const copyMatRef = useRef<THREE.ShaderMaterial | null>(null);
+  const scrapMatRef = useRef<THREE.ShaderMaterial | null>(null);
+  const apiMatRef = useRef<THREE.ShaderMaterial | null>(null);
+  const badgeShaderMatRef = useRef<THREE.ShaderMaterial | null>(null);
+  const tabShaderMatsRef = useRef<THREE.ShaderMaterial[]>([]);
+  const bakeStateRef = useRef<"idle" | "baking" | "ready">("idle");
+  const bakeGenRef = useRef(0);
+  const bakedAllRef = useRef<BakedSheetResult[]>([]);
   const tabMeshRefs = useRef<(THREE.Mesh | null)[]>([]);
   const apiSlipMeshRef = useRef<THREE.Mesh>(null);
   const scrapMeshRefs = useRef<(THREE.Mesh | null)[]>([]);
@@ -145,11 +152,11 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
   useEffect(() => {
     if (!enabled) return;
 
-    const aMat = new THREE.LineBasicMaterial({ color: "#111111" });
+    const aMat = new THREE.LineBasicMaterial({ color: "#1B2436" });
     arcMatRef.current = aMat;
     if (arcLineRef.current) arcLineRef.current.material = aMat;
 
-    const tMat = new THREE.LineBasicMaterial({ color: "#111111", transparent: true, opacity: 0 });
+    const tMat = new THREE.LineBasicMaterial({ color: "#1B2436", transparent: true, opacity: 0 });
     tickMatRef.current = tMat;
     if (tickLineRef.current) tickLineRef.current.material = tMat;
 
@@ -157,14 +164,14 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
     damagedMatRef.current = dMat;
     if (damagedMeshRef.current) damagedMeshRef.current.material = dMat;
 
-    const dOutMat = createWobblyInkMaterial("#111111", 0.85);
+    const dOutMat = createWobblyInkMaterial("#1B2436", 0.85);
     damagedOutlineMatRef.current = dOutMat;
     if (damagedOutlineRef.current) damagedOutlineRef.current.material = dOutMat;
 
     const stPaper = new THREE.MeshBasicMaterial({ color: "#EAE5DA" });
     stackPaperMatRef.current = stPaper;
     const stEdge = new THREE.LineBasicMaterial({
-      color: "#111111",
+      color: "#1B2436",
       transparent: true,
       opacity: 0.72,
     });
@@ -195,7 +202,7 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
     });
 
     const gMat = new THREE.MeshBasicMaterial({
-      color: "#B91C2E",
+      color: "#B41E30",
       wireframe: true,
       transparent: true,
       opacity: 0,
@@ -203,42 +210,138 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
     ghostMatRef.current = gMat;
     if (ghostMeshRef.current) ghostMeshRef.current.material = gMat;
 
-    const { texture: cleanTex } = buildCleanSnap03Texture();
-    const copyMat = createGroupDocumentSheetMaterial(cleanTex, copyAlphaRef.current);
+    // Semantic organic RG8 Ink ShaderMaterials (populated lazily within 1 shot)
+    const copyMat = createInkNotebookMaterial({
+      sharedAlphaUniform: copyAlphaRef.current,
+      ruledPaper: true,
+    });
+    copyMatRef.current = copyMat;
     if (copyMeshRef.current) copyMeshRef.current.material = copyMat;
 
-    const scrapTex = buildTornScrapTexture();
-    const scrapMat = new THREE.MeshBasicMaterial({ map: scrapTex });
+    // Scraps: TORN EDIT header (y>0.65 UV) + SyntaxError line 2 (y<0.34 UV) in semantic red; src/calc.py in blue-black!
+    const scrapMat = createInkNotebookMaterial({
+      sharedAlphaUniform: { value: 1 },
+      ruledPaper: false,
+      semanticRedRegion: { yMinUv: 0.65, labelBandMaxUv: 0.34 },
+      inkColorHex: "#1B2436",
+    });
+    scrapMatRef.current = scrapMat;
     scrapMeshRefs.current.forEach((m) => {
       if (m) m.material = scrapMat;
     });
 
-    const apiTex = buildExternalApiSlipTexture();
-    const apiMat = new THREE.MeshBasicMaterial({ map: apiTex });
+    const apiMat = createInkNotebookMaterial({
+      sharedAlphaUniform: { value: 1 },
+      ruledPaper: false,
+    });
+    apiMatRef.current = apiMat;
     if (apiSlipMeshRef.current) apiSlipMeshRef.current.material = apiMat;
 
-    const badgeTex = buildArcBadgeTexture();
-    const bMat = new THREE.MeshBasicMaterial({
-      map: badgeTex,
-      transparent: true,
-      opacity: 0,
-      side: THREE.DoubleSide,
+    const bMat = createInkNotebookMaterial({
+      sharedAlphaUniform: badgeAlphaRef.current,
+      ruledPaper: false,
     });
-    badgeMatRef.current = bMat;
+    badgeShaderMatRef.current = bMat;
     if (badgeMeshRef.current) badgeMeshRef.current.material = bMat;
 
-    const tabTexs: THREE.CanvasTexture[] = [];
-    const tabMats: THREE.MeshBasicMaterial[] = [];
-    REWIND_TABS.forEach((lbl, idx) => {
-      const tex = buildTabTexture(lbl, lbl === REWIND_TARGET_TAB);
-      const mat = new THREE.MeshBasicMaterial({ map: tex });
-      tabTexs.push(tex);
-      tabMats.push(mat);
+    const tMats: THREE.ShaderMaterial[] = [];
+    REWIND_TABS.forEach((_, idx) => {
+      const mat = createInkNotebookMaterial({
+        sharedAlphaUniform: { value: 1 },
+        ruledPaper: false,
+      });
+      tMats.push(mat);
       const mesh = tabMeshRefs.current[idx];
       if (mesh) mesh.material = mat;
     });
+    tabShaderMatsRef.current = tMats;
 
+    const runBake = async () => {
+      if (bakeStateRef.current !== "idle") return;
+      bakeStateRef.current = "baking";
+      const myGen = ++bakeGenRef.current;
+      const bakedList: BakedSheetResult[] = [];
+
+      const [cleanRes, scrapRes, apiRes, arcRes, ...tabResList] = await Promise.all([
+        bakeCleanSnap03InkSheet(),
+        bakeTornScrapInkSheet(0),
+        bakeExternalApiInkSheet(),
+        bakeArcBadgeInkSheet(),
+        ...REWIND_TABS.map((lbl) => bakeTabInkSheet(lbl, lbl === REWIND_TARGET_TAB)),
+      ]);
+
+      bakedList.push(cleanRes, scrapRes, apiRes, arcRes, ...tabResList);
+      if (bakeGenRef.current !== myGen) {
+        bakedList.forEach((r) => {
+          r.inkTexture.dispose();
+          r.stainTexture.dispose();
+        });
+        return;
+      }
+
+      bakedAllRef.current = bakedList;
+      bakeStateRef.current = "ready";
+
+      const totalBytes = bakedList.reduce((acc, b) => acc + b.vramBytes, 0);
+      inkVramTracker.set("shot06-rewind", totalBytes);
+
+      if (typeof window !== "undefined") {
+        window.__APEX_INK_LAYOUTS__ = window.__APEX_INK_LAYOUTS__ ?? {};
+        window.__APEX_INK_LAYOUTS__["shot06-snap03"] = {
+          protectedRects: cleanRes.protectedRects,
+          stainRects: cleanRes.stainRects,
+          overlapViolations: cleanRes.overlapViolations,
+          inkCoverageRatio: cleanRes.inkCoverageRatio,
+          bakeMs: cleanRes.bakeMs,
+          vramBytes: cleanRes.vramBytes,
+          fallbackUsed: cleanRes.fallbackUsed,
+        };
+        window.__APEX_INK_LAYOUTS__["shot06-scrap0"] = {
+          protectedRects: scrapRes.protectedRects,
+          stainRects: scrapRes.stainRects,
+          overlapViolations: scrapRes.overlapViolations,
+          inkCoverageRatio: scrapRes.inkCoverageRatio,
+          bakeMs: scrapRes.bakeMs,
+          vramBytes: scrapRes.vramBytes,
+          fallbackUsed: scrapRes.fallbackUsed,
+        };
+      }
+
+      const attach = (m: THREE.ShaderMaterial | null, r: BakedSheetResult) => {
+        if (!m) return;
+        m.uniforms.uInkTex.value = r.inkTexture;
+        m.uniforms.uStainTex.value = r.stainTexture;
+        m.uniforms.uHasInk.value = 1.0;
+        m.uniforms.uHasStain.value = 1.0;
+      };
+      attach(copyMatRef.current, cleanRes);
+      attach(scrapMatRef.current, scrapRes);
+      attach(apiMatRef.current, apiRes);
+      attach(badgeShaderMatRef.current, arcRes);
+      tabResList.forEach((tr, i) => attach(tabShaderMatsRef.current[i] ?? null, tr));
+    };
+
+    const root = rootRef.current;
+    if (root) {
+      (root as unknown as { __runBake?: () => void }).__runBake = () => {
+        void runBake();
+      };
+    }
+
+    if (Math.abs(getShotState(getEffectiveProgress()).activeIndex - 5) <= 1) {
+      void runBake();
+    }
+
+    const genRef = bakeGenRef;
     return () => {
+      bakeStateRef.current = "idle";
+      genRef.current++;
+      bakedAllRef.current.forEach((r) => {
+        r.inkTexture.dispose();
+        r.stainTexture.dispose();
+      });
+      bakedAllRef.current = [];
+      inkVramTracker.remove("shot06-rewind");
       aMat.dispose();
       tMat.dispose();
       dMat.dispose();
@@ -248,16 +351,11 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
       bMats.forEach((m) => m.dispose());
       rMats.forEach((m) => m.dispose());
       gMat.dispose();
-      cleanTex.dispose();
       copyMat.dispose();
-      scrapTex.dispose();
       scrapMat.dispose();
-      apiTex.dispose();
       apiMat.dispose();
-      badgeTex.dispose();
       bMat.dispose();
-      tabTexs.forEach((t) => t.dispose());
-      tabMats.forEach((m) => m.dispose());
+      tMats.forEach((m) => m.dispose());
     };
   }, [enabled]);
 
@@ -273,7 +371,6 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
       badgeGeo.dispose();
       arcGeo.dispose();
       tickGeo.dispose();
-      if (arcMatRef.current) arcMatRef.current.dispose();
     };
   }, [
     sheetGeo,
@@ -296,10 +393,43 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
     const sInfo = getShotState(p);
     const inShot06 = sInfo.activeIndex === 5;
 
+    // 1-shot-ahead lazy baking & far-texture disposal
+    const withinOneShot = Math.abs(sInfo.activeIndex - 5) <= 1;
+    if (enabled && withinOneShot && bakeStateRef.current === "idle") {
+      const fn = (root as unknown as { __runBake?: () => void }).__runBake;
+      if (fn) fn();
+    } else if (!withinOneShot && bakeStateRef.current === "ready") {
+      bakeStateRef.current = "idle";
+      bakeGenRef.current++;
+      bakedAllRef.current.forEach((r) => {
+        r.inkTexture.dispose();
+        r.stainTexture.dispose();
+      });
+      bakedAllRef.current = [];
+      inkVramTracker.remove("shot06-rewind");
+      [copyMatRef.current, scrapMatRef.current, apiMatRef.current, badgeShaderMatRef.current, ...tabShaderMatsRef.current].forEach(
+        (m) => {
+          if (m) {
+            m.uniforms.uInkTex.value = null;
+            m.uniforms.uStainTex.value = null;
+            m.uniforms.uHasInk.value = 0.0;
+            m.uniforms.uHasStain.value = 0.0;
+          }
+        }
+      );
+    }
+
     if (!enabled || !inShot06) {
       root.visible = false;
       return;
     }
+
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const stainVal = reducedMotion ? 1.0 : clamp01(sInfo.localProgress / 0.14);
+    if (copyMatRef.current) copyMatRef.current.uniforms.uStainReveal.value = stainVal;
+    if (scrapMatRef.current) scrapMatRef.current.uniforms.uStainReveal.value = stainVal;
 
     root.visible = true;
     const s = sInfo.localProgress;
@@ -418,7 +548,7 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
       const drawCount = Math.max(2, Math.floor((beat.retrieve * arcPointCount) / 2) * 2);
       arcLineRef.current.geometry.setDrawRange(0, drawCount);
     }
-    if (arcBadgeRef.current && badgeMatRef.current) {
+    if (arcBadgeRef.current) {
       const badgeAlpha =
         s < 0.35
           ? 0
@@ -426,7 +556,7 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
           ? clamp01((s - 0.35) / 0.1)
           : 1 - clamp01((s - 0.65) / 0.12);
       arcBadgeRef.current.visible = badgeAlpha > 0.02;
-      badgeMatRef.current.opacity = badgeAlpha;
+      badgeAlphaRef.current.value = badgeAlpha;
     }
 
     // 6. Restored 5 task blocks on top of copied SNAP 03 sheet (0.65..1.0)
@@ -556,11 +686,11 @@ export function RewindSheetScene({ enabled }: { enabled: boolean }) {
 
       {/* Dashed Retrieval Arc + Floating "shutil.copy2()" Badge (0.35..0.65) */}
       <lineSegments ref={arcLineRef} geometry={arcGeo} visible={false}>
-        <lineBasicMaterial color="#111111" />
+        <lineBasicMaterial color="#1B2436" />
       </lineSegments>
-      <group ref={arcBadgeRef} position={[0.78, 0.56, -0.05]} rotation={[-0.45, 0.16, 0]} visible={false}>
+      <group ref={arcBadgeRef} position={[0.78, 0.56, -0.05]} rotation={[Math.PI * 0.38, 0.16, 0]} visible={false}>
         <mesh ref={badgeMeshRef} geometry={badgeGeo}>
-          <meshBasicMaterial color="#111111" transparent opacity={0} />
+          <meshBasicMaterial color="#F4F1EA" transparent opacity={0} />
         </mesh>
       </group>
 
