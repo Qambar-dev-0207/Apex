@@ -138,3 +138,361 @@ export const ALL_BLOCK_SKINS: readonly BlockStateSkin[] = [
   "failed",
   "restored",
 ] as const;
+
+function clamp01(v: number): number {
+  if (v <= 0) return 0;
+  if (v >= 1) return 1;
+  return v;
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * clamp01(t);
+}
+
+function easeOutCubic(t: number): number {
+  const x = clamp01(t);
+  return 1 - Math.pow(1 - x, 3);
+}
+
+function easeInOutCubic(t: number): number {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+export const DIORAMA_BLOCK_REST_POS: readonly [number, number][] = [
+  [-0.96, -0.46], // 1. Inspect
+  [0.0, -0.46], // 2. Plan DAG
+  [0.96, -0.46], // 3. Edit file
+  [0.86, 0.36], // 4. Verify
+  [-0.86, 0.36], // 5. Run checks
+] as const;
+
+export interface BlockRuntimeState {
+  visible: boolean;
+  position: [number, number, number];
+  scale: number;
+  foldY: number;
+  skin: BlockStateSkin;
+  runProgress: number;
+  restoreProgress: number;
+  cloudLift: number;
+  showSnapTag: boolean;
+  showModelBadge: boolean;
+  vfxBurst: number;
+}
+
+export interface SnapTagFlightState {
+  visible: boolean;
+  label: "SNAP 01" | "SNAP 02" | "SNAP 03";
+  position: [number, number, number];
+  rotationZ: number;
+}
+
+export interface DioramaWorldState {
+  active: boolean;
+  shotIndex: number;
+  localProgress: number;
+  /** Shot 02 Anatomy Beat (Block 1 layer explosion) */
+  anatomy: {
+    active: boolean;
+    explode: number;
+    labelOpacity: number;
+  };
+  /** PLAN Layer (translucent tracing sheet) */
+  planSheet: {
+    visible: boolean;
+    y: number;
+    opacity: number;
+    showUntouchedNote: boolean;
+  };
+  /** Physical dependency cords between blocks 1..5 */
+  cordsProgress: number;
+  /** HARNESS LANE signpost */
+  lane: {
+    visible: boolean;
+    activeStation: "SNAPSHOT" | "RUN" | "VERIFY" | "RESTORE" | null;
+  };
+  /** Blocks 1..5 */
+  blocks: BlockRuntimeState[];
+  /** Flying SNAP tag moving into drawer during Shot 03 */
+  flyingTag: SnapTagFlightState;
+  /** BACKUPS DRAWER (`backups/harness_ts/`) */
+  drawer: {
+    visible: boolean;
+    position: [number, number, number];
+    activeTabIdx: number;
+    copyExtract: number;
+  };
+  /** Duplicating snapshot tile sliding from FileTile into Drawer during Shot 03 */
+  snapCopyTile: {
+    visible: boolean;
+    position: [number, number, number];
+    rotation: [number, number, number];
+    scale: number;
+  };
+  /** Desk FILE TILE (`src/calc.py`) */
+  fileTile: {
+    visible: boolean;
+    position: [number, number, number];
+    scale: number;
+    editProgress: number;
+    failed: boolean;
+    restored: boolean;
+  };
+  /** Active label list currently legible in frame (for HUD/test max<=6 enforcement) */
+  visibleLabels: string[];
+}
+
+/**
+ * Pure function mapping global scroll progress p in [0..1] to every 3D object's transform & state.
+ * Currently handles Shots 02 (idx=1) and 03 (idx=2); Shots 04-06 expand in Phases 3-4.
+ */
+export function evaluateDioramaWorld(
+  shotIndex: number,
+  localProgress: number
+): DioramaWorldState {
+  const lp = clamp01(localProgress);
+  const active = shotIndex === 1 || shotIndex === 2;
+
+  const defaultBlocks: BlockRuntimeState[] = STEP_BLOCKS.map((_, i) => ({
+    visible: false,
+    position: [DIORAMA_BLOCK_REST_POS[i][0], 0.48, DIORAMA_BLOCK_REST_POS[i][1]],
+    scale: 0.62,
+    foldY: 1,
+    skin: "planned",
+    runProgress: 0,
+    restoreProgress: 1,
+    cloudLift: 0,
+    showSnapTag: false,
+    showModelBadge: false,
+    vfxBurst: 0,
+  }));
+
+  if (!active) {
+    return {
+      active: false,
+      shotIndex,
+      localProgress: lp,
+      anatomy: { active: false, explode: 0, labelOpacity: 0 },
+      planSheet: { visible: false, y: 0.02, opacity: 0, showUntouchedNote: false },
+      cordsProgress: 0,
+      lane: { visible: false, activeStation: null },
+      blocks: defaultBlocks,
+      flyingTag: { visible: false, label: "SNAP 01", position: [0, 0, 0], rotationZ: 0 },
+      drawer: { visible: false, position: [-0.88, 0, 0.42], activeTabIdx: 0, copyExtract: 0 },
+      snapCopyTile: { visible: false, position: [0, 0, 0], rotation: [0, 0, 0], scale: 0.65 },
+      fileTile: {
+        visible: false,
+        position: [0.88, 0, 0.44],
+        scale: 0.68,
+        editProgress: 0,
+        failed: false,
+        restored: false,
+      },
+      visibleLabels: [],
+    };
+  }
+
+  // ── SHOT 02: PLAN (Anatomy Beat 0..0.36 -> Tracing Sheet Rise + 5 Folding Blocks + Cords + Pins)
+  if (shotIndex === 1) {
+    const inAnatomy = lp < 0.36;
+    const explodeUp = clamp01(lp / 0.12);
+    const explodeDown = 1 - clamp01((lp - 0.24) / 0.11);
+    const anatomyExplode = inAnatomy ? Math.min(explodeUp, explodeDown) : 0;
+    const labelOpacity = inAnatomy
+      ? Math.min(clamp01((lp - 0.04) / 0.08), 1 - clamp01((lp - 0.25) / 0.08))
+      : 0;
+
+    // Transition Block 1 smoothly from hero anatomy origin [0, 0.06, 0.04] to graph slot [-1.02, y, -0.44]
+    const moveToSlotT = easeInOutCubic((lp - 0.30) / 0.14);
+    const sheetRiseT = easeOutCubic((lp - 0.33) / 0.22);
+    const planY = lerp(0.02, 0.46, sheetRiseT);
+    const cordsProgress = clamp01((lp - 0.68) / 0.18);
+
+    const blocks: BlockRuntimeState[] = STEP_BLOCKS.map((spec, idx) => {
+      if (idx === 0) {
+        const bx = lerp(-0.34, DIORAMA_BLOCK_REST_POS[0][0], moveToSlotT);
+        const by = lerp(0.06, planY, moveToSlotT);
+        const bz = lerp(0.06, DIORAMA_BLOCK_REST_POS[0][1], moveToSlotT);
+        const bScale = lerp(0.86, 0.6, moveToSlotT);
+        const isPinned = lp >= 0.80;
+        const pinBurst = isPinned ? clamp01((lp - 0.80) / 0.12) : 0;
+        return {
+          visible: !inAnatomy || anatomyExplode < 0.04,
+          position: [bx, by, bz],
+          scale: bScale,
+          foldY: 1,
+          skin: isPinned ? "pinned" : "planned",
+          runProgress: 0,
+          restoreProgress: 1,
+          cloudLift: 0,
+          showSnapTag: false,
+          showModelBadge: false,
+          vfxBurst: pinBurst,
+        };
+      }
+
+      // Blocks 2..5 fold up sequentially in dependency order after Anatomy Beat
+      const foldStart = 0.36 + (idx - 1) * 0.075;
+      const foldT = easeOutCubic((lp - foldStart) / 0.14);
+      const pinStart = 0.81 + idx * 0.032;
+      const isPinned = lp >= pinStart;
+      return {
+        visible: foldT > 0.02,
+        position: [DIORAMA_BLOCK_REST_POS[idx][0], planY, DIORAMA_BLOCK_REST_POS[idx][1]],
+        scale: 0.6,
+        foldY: Math.max(0.06, foldT),
+        skin: isPinned ? "pinned" : "planned",
+        runProgress: 0,
+        restoreProgress: 1,
+        cloudLift: 0,
+        showSnapTag: false,
+        showModelBadge: false,
+        vfxBurst: isPinned ? clamp01((lp - pinStart) / 0.10) : 0,
+      };
+    });
+
+    const visibleLabels = inAnatomy
+      ? [...ANATOMY_LABELS]
+      : [...STEP_BLOCKS.map((b) => b.label), "disk untouched"];
+
+    return {
+      active: true,
+      shotIndex,
+      localProgress: lp,
+      anatomy: { active: inAnatomy && anatomyExplode >= 0.04, explode: anatomyExplode, labelOpacity },
+      planSheet: {
+        visible: lp >= 0.31,
+        y: planY,
+        opacity: clamp01((lp - 0.31) / 0.14) * 0.72,
+        showUntouchedNote: lp >= 0.44,
+      },
+      cordsProgress,
+      lane: { visible: false, activeStation: null },
+      blocks,
+      flyingTag: { visible: false, label: "SNAP 01", position: [0, 0, 0], rotationZ: 0 },
+      drawer: { visible: false, position: [-0.88, 0, 0.44], activeTabIdx: 0, copyExtract: 0 },
+      snapCopyTile: { visible: false, position: [0, 0, 0], rotation: [0, 0, 0], scale: 0.65 },
+      fileTile: {
+        visible: lp >= 0.32,
+        position: [0.0, 0.0, 0.26],
+        scale: 0.7,
+        editProgress: 0,
+        failed: false,
+        restored: false,
+      },
+      visibleLabels,
+    };
+  }
+
+  // ── SHOT 03: SNAPSHOT (tags tie onto blocks -> slide into backups/harness_ts/, file tile duplicates into drawer)
+  const settleT = easeOutCubic(lp / 0.25);
+  const planY = lerp(0.46, 0.12, settleT);
+
+  // 4 checkpoint cycles mapped onto lp [0..1]
+  const activeTabIdx = Math.min(3, Math.floor(lp * 3.99));
+  const cycleFrac = lp * 3.99 - activeTabIdx;
+
+  // Map 3 real SNAP tags across the 4 checkpoint beats (beat 0->SNAP 01, beat 1->SNAP 02, beat 2/3->SNAP 03)
+  const snapMap: { blockIdx: number; label: "SNAP 01" | "SNAP 02" | "SNAP 03" }[] = [
+    { blockIdx: 0, label: "SNAP 01" },
+    { blockIdx: 2, label: "SNAP 02" },
+    { blockIdx: 4, label: "SNAP 03" },
+    { blockIdx: 4, label: "SNAP 03" },
+  ];
+  const curSnap = snapMap[activeTabIdx];
+  // Shift all 5 step blocks cleanly onto the rear shelf in Shot 03 so foreground DISK stays unobstructed
+  const snapShelfPos: readonly [number, number][] = [
+    [-0.96, -0.66],
+    [0.0, -0.66],
+    [0.96, -0.66],
+    [0.64, -0.22],
+    [-0.64, -0.22],
+  ];
+  const srcPos = snapShelfPos[curSnap.blockIdx];
+  const drawerPos: [number, number, number] = [-0.84, 0.0, 0.46];
+  const filePos: [number, number, number] = [0.84, 0.0, 0.46];
+
+  // Tag ties on (0..0.30) then flies in parabolic arc into drawer (0.30..0.88)
+  const flyU = easeInOutCubic((cycleFrac - 0.28) / 0.58);
+  const tagX = lerp(srcPos[0] + 0.3, drawerPos[0], flyU);
+  const tagY = lerp(planY + 0.18, 0.38, flyU) + Math.sin(flyU * Math.PI) * 0.42;
+  const tagZ = lerp(srcPos[1] + 0.14, drawerPos[2], flyU);
+
+  // Clean file copy lifts off FILE TILE and glides smoothly into drawer slot alongside SNAP tag
+  const copyU = easeInOutCubic((cycleFrac - 0.18) / 0.72);
+  const copyPos: [number, number, number] = [
+    lerp(filePos[0], drawerPos[0] - 0.05, copyU),
+    lerp(0.06, 0.36, copyU) + Math.sin(copyU * Math.PI) * 0.48,
+    lerp(filePos[2], drawerPos[2] + 0.04, copyU),
+  ];
+
+  // Keep blocks parked on rear shelf cleanly clear of drawer + file tile
+  const blocks: BlockRuntimeState[] = STEP_BLOCKS.map((_, idx) => ({
+    visible: true,
+    position: [
+      snapShelfPos[idx][0],
+      planY,
+      snapShelfPos[idx][1],
+    ],
+    scale: 0.58,
+    foldY: 1,
+    skin: "pinned",
+    runProgress: 0,
+    restoreProgress: 1,
+    cloudLift: 0,
+    showSnapTag: cycleFrac < 0.32 && idx === curSnap.blockIdx,
+    showModelBadge: false,
+    vfxBurst: cycleFrac < 0.28 && idx === curSnap.blockIdx ? clamp01(cycleFrac / 0.25) : 0,
+  }));
+
+  return {
+    active: true,
+    shotIndex,
+    localProgress: lp,
+    anatomy: { active: false, explode: 0, labelOpacity: 0 },
+    planSheet: {
+      visible: settleT < 0.92,
+      y: planY,
+      opacity: (1 - settleT) * 0.55,
+      showUntouchedNote: false,
+    },
+    cordsProgress: 1,
+    lane: { visible: true, activeStation: "SNAPSHOT" },
+    blocks,
+    flyingTag: {
+      visible: cycleFrac >= 0.26 && cycleFrac < 0.94,
+      label: curSnap.label,
+      position: [tagX, tagY, tagZ],
+      rotationZ: Math.sin(flyU * Math.PI) * 0.28,
+    },
+    drawer: {
+      visible: true,
+      position: drawerPos,
+      activeTabIdx,
+      copyExtract: 0,
+    },
+    snapCopyTile: {
+      visible: copyU > 0.02 && copyU < 0.98,
+      position: copyPos,
+      rotation: [-Math.sin(copyU * Math.PI) * 0.25, lerp(0, -0.15, copyU), Math.sin(copyU * Math.PI) * 0.16],
+      scale: lerp(0.68, 0.44, copyU),
+    },
+    fileTile: {
+      visible: true,
+      position: filePos,
+      scale: 0.68,
+      editProgress: 0,
+      failed: false,
+      restored: false,
+    },
+    visibleLabels: [
+      "SNAPSHOT",
+      "backups/harness_ts/",
+      `0${activeTabIdx + 1}`,
+      curSnap.label,
+      FILE_TILE_DATA.filename,
+    ],
+  };
+}
+

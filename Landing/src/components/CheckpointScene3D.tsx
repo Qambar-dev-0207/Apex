@@ -23,6 +23,7 @@ import EvidenceFanScene from "./EvidenceFanScene";
 import { EndCardSheetScene } from "./EndCardSheetScene";
 import { RewindSheetScene } from "./RewindSheetScene";
 import HeroSheetSurface, { heroSheetRuntime } from "./HeroSheetSurface";
+import { DioramaScene3D } from "./diorama/DioramaScene3D";
 
 const NODE_X = [-1.05, -0.52, 0.0, 0.52, 1.05] as const;
 
@@ -254,12 +255,11 @@ function CheckpointStackWorld({
     }
 
     // --- 1. Update Subject Geometries Purely From Scroll Progress ---
+    const inDioramaPhase2 = activeIndex === 1 || activeIndex === 2;
     let drawCount = 0;
     if (activeIndex === 0) {
       drawCount = Math.round(clamp01(localProgress * 1.4) * 5);
-    } else if (activeIndex === 1) {
-      drawCount = 5 + Math.round(clamp01(localProgress * 1.35) * 5);
-    } else if (activeIndex >= 2 && (activeIndex <= 4 || (activeIndex === 5 && !shot06Enabled))) {
+    } else if (!inDioramaPhase2 && activeIndex >= 2 && (activeIndex <= 4 || (activeIndex === 5 && !shot06Enabled))) {
       drawCount = 10;
     } else {
       drawCount = 0;
@@ -289,11 +289,15 @@ function CheckpointStackWorld({
         }
         penRef.current.visible = true;
       } else if (activeIndex === 1) {
+        // Tuck pen cleanly out of Anatomy Beat callouts, then track plan folding
         penRef.current.position.set(
-          lerpNum(NODE_X[0], NODE_X[4], clamp01(localProgress * 1.2)) + jitterX,
-          0.34 + jitterY,
-          0.08
+          localProgress < 0.36 ? -1.45 + jitterX : lerpNum(-1.05, 1.05, clamp01((localProgress - 0.36) / 0.55)) + jitterX,
+          0.62 + jitterY,
+          0.62
         );
+        penRef.current.visible = localProgress >= 0.36;
+      } else if (activeIndex === 2) {
+        penRef.current.position.set(1.38 + jitterX, 0.32 + jitterY, 0.58);
         penRef.current.visible = true;
       } else if (activeIndex <= 3) {
         penRef.current.position.set(1.25 + jitterX, 0.4 + jitterY, 0.65);
@@ -308,7 +312,7 @@ function CheckpointStackWorld({
     }
 
     if (copySheetRef.current) {
-      if (activeIndex === 2) {
+      if (!inDioramaPhase2 && activeIndex === 2) {
         const cycle = localProgress * 3.99;
         const frac = cycle - Math.floor(cycle);
         const peelLift = Math.sin(frac * Math.PI) * 0.48;
@@ -340,7 +344,9 @@ function CheckpointStackWorld({
     nodeGroupRefs.current.forEach((grp, idx) => {
       if (!grp) return;
       const showNodes =
-        activeIndex >= 1 && (activeIndex <= 4 || (activeIndex === 5 && !shot06Enabled));
+        !inDioramaPhase2 &&
+        activeIndex >= 1 &&
+        (activeIndex <= 4 || (activeIndex === 5 && !shot06Enabled));
       if (!showNodes) {
         grp.visible = false;
         return;
@@ -449,7 +455,7 @@ function CheckpointStackWorld({
     }
 
     if (activeSheetGroupRef.current) {
-      if (activeIndex === 5 && shot06Enabled) {
+      if (inDioramaPhase2 || (activeIndex === 5 && shot06Enabled)) {
         activeSheetGroupRef.current.visible = false;
       } else if (activeIndex === 5) {
         const tearPhase = clamp01(localProgress / 0.44);
@@ -508,7 +514,10 @@ function CheckpointStackWorld({
       const hidePlaceholderForShot07 = shot07Enabled && activeIndex === 6;
       const hidePlaceholderForShot08 = shot08Enabled && activeIndex === 7;
       stackGroupRef.current.visible =
-        !hidePlaceholderForShot06 && !hidePlaceholderForShot07 && !hidePlaceholderForShot08;
+        !inDioramaPhase2 &&
+        !hidePlaceholderForShot06 &&
+        !hidePlaceholderForShot07 &&
+        !hidePlaceholderForShot08;
       let fanT = 0;
       if (!shot07Enabled) {
         if (activeIndex === 6) fanT = easedProgress;
@@ -827,6 +836,9 @@ function CheckpointStackWorld({
             </group>
           ))}
         </group>
+
+        {/* Shots 02-06 Unified Paper-Craft Diorama (Phase 2: Shots 02-03 active) */}
+        <DioramaScene3D />
 
         {/* Shot 06: Progress-Driven Rewind & Checkpointed Recovery Scene (behind ?sheets=06 flag) */}
         <RewindSheetScene enabled={shot06Enabled} />

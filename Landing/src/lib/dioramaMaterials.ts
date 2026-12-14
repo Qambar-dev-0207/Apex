@@ -579,6 +579,53 @@ export function buildExternalSlipTex(): THREE.CanvasTexture {
   return makeCrispTex(canvas);
 }
 
+/** Corner slip pinned to floating tracing paper PLAN SHEET: "disk untouched". */
+export function buildPlanNoteTexture(): THREE.CanvasTexture {
+  const w = 384;
+  const h = 112;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = PAPER_CREAM;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = INK_BLACK;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+  drawTapeStrip(ctx, 42, 14, 46, 16, -0.35);
+
+  ctx.fillStyle = INK_BLACK;
+  ctx.font = '700 36px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("disk untouched", w / 2, h / 2 + 4);
+  return makeCrispTex(canvas);
+}
+
+/** Crisp pen-lettered callout flag for Shot 02 Anatomy Beat (<=4 labels). */
+export function buildAnatomyFlagTexture(text: string): THREE.CanvasTexture {
+  const w = 320;
+  const h = 88;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = PAPER_CREAM;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = INK_BLACK;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+
+  ctx.fillStyle = INK_BLACK;
+  ctx.font = '700 34px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, w / 2, h / 2 + 2);
+  return makeCrispTex(canvas);
+}
+
 /** Shared helper for matte paper mesh materials with zero specular gloss. */
 export function makeMattePaperMaterial(
   map: THREE.Texture | null,
