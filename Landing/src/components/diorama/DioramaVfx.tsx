@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
+import { getEffectiveProgress, scrollStore } from "../../lib/scrollStore";
 
 export type InkBurstVariant = "fail" | "pass" | "pin";
 
@@ -143,8 +144,10 @@ export function PaperDustVfx({
 
   useFrame(({ clock }) => {
     if (!active || !pointsRef.current) return;
-    // Quantized 10fps stop-motion step so motion matches hand-drawn line boil
-    const t = Math.floor(clock.getElapsedTime() * 10) / 10;
+    // Quantized 10fps stop-motion step so motion matches hand-drawn line boil; pure-p during debug scrubbing
+    const rawT =
+      scrollStore.debugOverride !== null ? getEffectiveProgress() * 24 : clock.getElapsedTime();
+    const t = Math.floor(rawT * 10) / 10;
     const attr = pointsRef.current.geometry.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < attr.count; i++) {
       const bx = basePositions[i * 3];

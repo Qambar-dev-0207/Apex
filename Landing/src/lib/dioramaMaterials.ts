@@ -527,7 +527,10 @@ export function buildGateSignTexture(
     ctx.lineWidth = 5;
     ctx.strokeRect(5, 5, w - 10, h - 10);
     ctx.fillStyle = INK_BLACK;
-    ctx.font = '700 44px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.font =
+      text.length > 9
+        ? '700 32px "IBM Plex Mono", ui-monospace, monospace'
+        : '700 44px "IBM Plex Mono", ui-monospace, monospace';
   }
 
   ctx.textAlign = "center";

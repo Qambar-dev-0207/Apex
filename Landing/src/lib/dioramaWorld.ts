@@ -1,3 +1,5 @@
+import { getRewindBeat } from "./rewind";
+
 /**
  * Single source of truth for APEX Shots 02–06 diorama data, components, states,
  * and repo-grounded labels. Every string traces directly to CONCEPT.md / src/ / tests/.
@@ -246,20 +248,38 @@ export interface DioramaWorldState {
     gateState: "idle" | "pass" | "fail";
     stampBounce: number;
   };
+  /** External API call slip ("NOT SNAPSHOTTED") unaffected by rollback */
+  externalSlip: {
+    visible: boolean;
+    position: [number, number, number];
+  };
+  /** Dashed `shutil.copy2()` arc badge during Shot 06 snapshot retrieval */
+  copyArcBadge: {
+    visible: boolean;
+    position: [number, number, number];
+    progress: number;
+  };
+  /** Detached red-struck `src/calc.py` dropping out of frame during Shot 06 TEAR OUT */
+  damagedTileDrop: {
+    visible: boolean;
+    position: [number, number, number];
+    rotation: [number, number, number];
+    scale: number;
+  };
   /** Active label list currently legible in frame (for HUD/test max<=6 enforcement) */
   visibleLabels: string[];
 }
 
 /**
  * Pure function mapping global scroll progress p in [0..1] to every 3D object's transform & state.
- * Currently handles Shots 02 (idx=1), 03 (idx=2), and 04 (idx=3); Shots 05-06 expand in Phase 4.
+ * Covers Shots 02 (idx=1), 03 (idx=2), 04 (idx=3), 05 (idx=4), and 06 (idx=5).
  */
 export function evaluateDioramaWorld(
   shotIndex: number,
   localProgress: number
 ): DioramaWorldState {
   const lp = clamp01(localProgress);
-  const active = shotIndex >= 1 && shotIndex <= 3;
+  const active = shotIndex >= 1 && shotIndex <= 5;
 
   const defaultBlocks: BlockRuntimeState[] = STEP_BLOCKS.map((_, i) => ({
     visible: false,
@@ -297,6 +317,9 @@ export function evaluateDioramaWorld(
         restored: false,
       },
       verifyGate: { visible: false, position: [1.04, 0.01, 0.02], gateState: "idle", stampBounce: 0 },
+      externalSlip: { visible: false, position: [1.24, 0.01, 0.58] },
+      copyArcBadge: { visible: false, position: [-0.34, 0.56, 0.64], progress: 0 },
+      damagedTileDrop: { visible: false, position: [0.36, 0, 0.68], rotation: [0, 0, 0], scale: 0.62 },
       visibleLabels: [],
     };
   }
@@ -390,6 +413,9 @@ export function evaluateDioramaWorld(
         restored: false,
       },
       verifyGate: { visible: false, position: [1.04, 0.01, 0.02], gateState: "idle", stampBounce: 0 },
+      externalSlip: { visible: false, position: [1.24, 0.01, 0.58] },
+      copyArcBadge: { visible: false, position: [-0.34, 0.56, 0.64], progress: 0 },
+      damagedTileDrop: { visible: false, position: [0.36, 0, 0.68], rotation: [0, 0, 0], scale: 0.62 },
       visibleLabels,
     };
   }
@@ -497,6 +523,9 @@ export function evaluateDioramaWorld(
       restored: false,
     },
     verifyGate: { visible: false, position: [1.04, 0.01, 0.02], gateState: "idle", stampBounce: 0 },
+    externalSlip: { visible: false, position: [1.24, 0.01, 0.58] },
+    copyArcBadge: { visible: false, position: [-0.34, 0.56, 0.64], progress: 0 },
+    damagedTileDrop: { visible: false, position: [0.36, 0, 0.68], rotation: [0, 0, 0], scale: 0.62 },
     visibleLabels: [
       "SNAPSHOT",
       "backups/harness_ts/",
@@ -508,6 +537,7 @@ export function evaluateDioramaWorld(
   }
 
   // ── SHOT 04: RUN (LOCAL grounded vs CLOUD lifted on 3 strings, pen edits src/calc.py, 3 of 5 pass VERIFY gate)
+  if (shotIndex === 3) {
   const runSlots: readonly [number, number][] = [
     [-0.96, -0.54], // 1. Inspect (local)
     [-0.12, -0.54], // 2. Plan DAG (cloud)
@@ -600,8 +630,8 @@ export function evaluateDioramaWorld(
     snapCopyTile: { visible: false, position: [0, 0, 0], rotation: [0, 0, 0], scale: 0.6 },
     fileTile: {
       visible: true,
-      position: [0.76, 0.0, 0.72],
-      scale: 0.66,
+      position: [0.42, 0.0, 0.68],
+      scale: 0.62,
       editProgress,
       failed: false,
       restored: false,
@@ -612,6 +642,9 @@ export function evaluateDioramaWorld(
       gateState,
       stampBounce: 0,
     },
+    externalSlip: { visible: false, position: [1.24, 0.01, 0.58] },
+    copyArcBadge: { visible: false, position: [-0.34, 0.56, 0.64], progress: 0 },
+    damagedTileDrop: { visible: false, position: [0.36, 0, 0.68], rotation: [0, 0, 0], scale: 0.62 },
     visibleLabels: [
       "RUN",
       "VERIFY",
@@ -620,6 +653,254 @@ export function evaluateDioramaWorld(
       FILE_TILE_DATA.filename,
       STEP_BLOCKS[activeStepIdx].label,
     ],
+  };
+  }
+
+  // Shared desk coordinates matching end of Shot 04 for continuous object identity across Shots 05 & 06
+  const activeRunSlots: readonly [number, number][] = [
+    [-0.96, -0.54], // 1. Inspect (local, verified)
+    [-0.12, -0.54], // 2. Plan DAG (cloud, verified)
+    [0.72, -0.54], // 3. Edit file (cloud, verified)
+    [0.58, 0.08], // 4. Verify (local, fails in Shot 05 -> restored in Shot 06)
+    [-0.32, 0.08], // 5. Run checks (local, stays planned/pending)
+  ];
+  const drawerPos: [number, number, number] = [-1.04, 0.0, 0.62];
+  const tilePos: [number, number, number] = [0.42, 0.0, 0.68];
+  const extSlipPos: [number, number, number] = [1.24, 0.01, 0.58];
+
+  // ── SHOT 05: FAILURE (Smash cut — Step 4 fails VerifyGate, REJECTED stamp slams, src/calc.py line 2 struck)
+  if (shotIndex === 4) {
+    const cloudLiftEnd = lerp(0.36, 0.24, clamp01(lp * 2.2));
+    const failBurst = clamp01((lp - 0.05) / 0.22);
+    const stampBounce =
+      lp < 0.08
+        ? 0
+        : Math.abs(Math.sin(clamp01((lp - 0.08) / 0.48) * Math.PI * 1.5)) * (1 - clamp01((lp - 0.52) / 0.2));
+
+    const blocks: BlockRuntimeState[] = STEP_BLOCKS.map((spec, idx) => {
+      const isCloud = spec.route === "cloud";
+      let skin: BlockStateSkin = "planned";
+      let burst = 0;
+      if (idx < 3) skin = "verified";
+      else if (idx === 3) {
+        skin = "failed";
+        burst = failBurst;
+      }
+      return {
+        visible: true,
+        position: [activeRunSlots[idx][0], 0.02, activeRunSlots[idx][1]],
+        scale: 0.6,
+        foldY: 1,
+        skin,
+        runProgress: idx < 4 ? 1 : 0,
+        restoreProgress: 1,
+        cloudLift: isCloud ? cloudLiftEnd : 0,
+        showSnapTag: false,
+        showModelBadge: idx < 4,
+        vfxBurst: burst,
+      };
+    });
+
+    return {
+      active: true,
+      shotIndex,
+      localProgress: lp,
+      anatomy: { active: false, explode: 0, labelOpacity: 0 },
+      planSheet: { visible: false, y: 0.12, opacity: 0, showUntouchedNote: false },
+      cordsProgress: 1,
+      lane: { visible: true, activeStation: "VERIFY" },
+      blocks,
+      flyingTag: { visible: false, label: "SNAP 03", position: [0, 0, 0], rotationZ: 0 },
+      drawer: { visible: true, position: drawerPos, activeTabIdx: 2, copyExtract: 0 },
+      snapCopyTile: { visible: false, position: [0, 0, 0], rotation: [0, 0, 0], scale: 0.6 },
+      fileTile: {
+        visible: true,
+        position: tilePos,
+        scale: 0.62,
+        editProgress: 1,
+        failed: true,
+        restored: false,
+      },
+      verifyGate: {
+        visible: true,
+        position: [1.14, 0.01, 0.1],
+        gateState: "fail",
+        stampBounce,
+      },
+      externalSlip: { visible: true, position: extSlipPos },
+      copyArcBadge: { visible: false, position: [-0.34, 0.56, 0.64], progress: 0 },
+      damagedTileDrop: { visible: false, position: tilePos, rotation: [0, 0, 0], scale: 0.62 },
+      visibleLabels: [
+        "VERIFY",
+        "REJECTED",
+        FILE_TILE_DATA.filename,
+        FILE_TILE_DATA.failAnnotation,
+        STEP_BLOCKS[3].label,
+        STEP_BLOCKS[4].label,
+      ],
+    };
+  }
+
+  // ── SHOT 06: REWIND (s in [0..1] purely reversible: BROKEN -> TEAR OUT -> RETRIEVE copy2() -> RESTORED -> SETTLE)
+  const beat = getRewindBeat(lp);
+  const s = beat.s;
+
+  const tearU = clamp01((s - 0.15) / 0.21);
+  const retU = clamp01((s - 0.35) / 0.30);
+  const resU = clamp01((s - 0.65) / 0.20);
+
+  const cloudLiftRewind = 0.22;
+
+  let block4Skin: BlockStateSkin = "failed";
+  if (s >= 0.65) block4Skin = "restored";
+  else if (s >= 0.28) block4Skin = "planned";
+
+  const gateStateRewind: "idle" | "pass" | "fail" =
+    s < 0.24 ? "fail" : s >= 0.70 ? "pass" : "idle";
+
+  const showDamagedDrop = s >= 0.15 && s < 0.38;
+  const damagedDropPos: [number, number, number] = [
+    tilePos[0] + tearU * 0.72,
+    0.12 * Math.sin(tearU * Math.PI) - tearU * 0.18,
+    tilePos[2] + tearU * 0.54,
+  ];
+  const damagedDropRot: [number, number, number] = [
+    tearU * 0.38,
+    -tearU * 0.32,
+    -tearU * 0.58,
+  ];
+  const damagedDropScale = lerp(0.62, 0.08, tearU);
+
+  const copyExtracting = s >= 0.35 && retU < 0.96;
+  const copyPos: [number, number, number] = [
+    lerp(drawerPos[0] + 0.06, tilePos[0], easeInOutCubic(retU)),
+    lerp(0.28, tilePos[1], easeInOutCubic(retU)) + Math.sin(retU * Math.PI) * 0.54,
+    lerp(drawerPos[2], tilePos[2], easeInOutCubic(retU)),
+  ];
+  const copyRot: [number, number, number] = [
+    0.14 * Math.sin(retU * Math.PI),
+    lerp(-0.18, 0, easeInOutCubic(retU)),
+    -0.18 * Math.sin(retU * Math.PI),
+  ];
+
+  // Clean restored FileTile appears before 0.15 as broken, hides while torn out / copying (0.15..0.635), then lands restored
+  const fileTileVisible = s < 0.15 || retU >= 0.96;
+  const fileTileFailed = s < 0.15;
+  const fileTileRestored = s >= 0.63;
+
+  const blocks: BlockRuntimeState[] = STEP_BLOCKS.map((spec, idx) => {
+    const isCloud = spec.route === "cloud";
+    let skin: BlockStateSkin = "planned";
+    let burst = 0;
+    let restoreProg = 1;
+    if (idx < 3) {
+      skin = "verified";
+    } else if (idx === 3) {
+      skin = block4Skin;
+      restoreProg = block4Skin === "restored" ? resU : 1;
+      burst = block4Skin === "restored" ? clamp01((s - 0.72) / 0.16) : 0;
+    }
+    return {
+      visible: true,
+      position: [activeRunSlots[idx][0], 0.02, activeRunSlots[idx][1]],
+      scale: 0.6,
+      foldY: 1,
+      skin,
+      runProgress: idx < 3 || block4Skin === "restored" ? 1 : 0,
+      restoreProgress: restoreProg,
+      cloudLift: isCloud ? cloudLiftRewind : 0,
+      showSnapTag: false,
+      showModelBadge: idx < 4,
+      vfxBurst: burst,
+    };
+  });
+
+  const rewindLabels =
+    s < 0.15
+      ? [
+          "VERIFY",
+          "REJECTED",
+          FILE_TILE_DATA.filename,
+          FILE_TILE_DATA.failAnnotation,
+          STEP_BLOCKS[3].label,
+          EXTERNAL_SLIP_DATA.stamp,
+        ]
+      : s < 0.35
+      ? [
+          "RESTORE",
+          DRAWER_DATA.label,
+          FILE_TILE_DATA.filename,
+          FILE_TILE_DATA.failAnnotation,
+          EXTERNAL_SLIP_DATA.title,
+          EXTERNAL_SLIP_DATA.stamp,
+        ]
+      : s < 0.65
+      ? [
+          "RESTORE",
+          DRAWER_DATA.copyArcLabel,
+          DRAWER_DATA.label,
+          FILE_TILE_DATA.filename,
+          EXTERNAL_SLIP_DATA.title,
+          EXTERNAL_SLIP_DATA.stamp,
+        ]
+      : [
+          "RESTORE",
+          "RESTORED",
+          DRAWER_DATA.label,
+          FILE_TILE_DATA.filename,
+          EXTERNAL_SLIP_DATA.title,
+          EXTERNAL_SLIP_DATA.stamp,
+        ];
+
+  return {
+    active: true,
+    shotIndex,
+    localProgress: lp,
+    anatomy: { active: false, explode: 0, labelOpacity: 0 },
+    planSheet: { visible: false, y: 0.12, opacity: 0, showUntouchedNote: false },
+    cordsProgress: 1,
+    lane: { visible: true, activeStation: s < 0.15 ? "VERIFY" : "RESTORE" },
+    blocks,
+    flyingTag: { visible: false, label: "SNAP 03", position: [0, 0, 0], rotationZ: 0 },
+    drawer: {
+      visible: true,
+      position: drawerPos,
+      activeTabIdx: 2,
+      copyExtract: s >= 0.35 && s < 0.68 ? Math.sin(retU * Math.PI) : 0,
+    },
+    snapCopyTile: {
+      visible: copyExtracting,
+      position: copyPos,
+      rotation: copyRot,
+      scale: lerp(0.46, 0.62, easeInOutCubic(retU)),
+    },
+    fileTile: {
+      visible: fileTileVisible,
+      position: tilePos,
+      scale: 0.62,
+      editProgress: 1,
+      failed: fileTileFailed,
+      restored: fileTileRestored,
+    },
+    verifyGate: {
+      visible: true,
+      position: [1.14, 0.01, 0.1],
+      gateState: gateStateRewind,
+      stampBounce: s < 0.15 ? 0.12 : 0,
+    },
+    externalSlip: { visible: true, position: extSlipPos },
+    copyArcBadge: {
+      visible: s >= 0.35 && s <= 0.84,
+      position: [-0.34, 0.56, 0.64],
+      progress: s >= 0.35 ? Math.min(1, retU * 1.25) : 0,
+    },
+    damagedTileDrop: {
+      visible: showDamagedDrop,
+      position: damagedDropPos,
+      rotation: damagedDropRot,
+      scale: damagedDropScale,
+    },
+    visibleLabels: rewindLabels,
   };
 }
 

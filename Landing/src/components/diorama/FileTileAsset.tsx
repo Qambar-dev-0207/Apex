@@ -67,8 +67,8 @@ export function FileTileAsset({
         <meshBasicMaterial map={tileTex} toneMapped={false} />
       </mesh>
 
-      {/* Cream Corner Tape Strip (clear of RESTORED stamp) */}
-      <mesh position={[0.66, 0.059, -0.41]} rotation={[-Math.PI / 2, 0, 0.45]}>
+      {/* Cream Bottom-Left Corner Tape Strip (clear of title, SyntaxError, and RESTORED stamp) */}
+      <mesh position={[-0.62, 0.059, 0.39]} rotation={[-Math.PI / 2, 0, -0.45]}>
         <planeGeometry args={[0.19, 0.075]} />
         <meshBasicMaterial color="#E5DDC6" transparent opacity={0.82} toneMapped={false} />
       </mesh>

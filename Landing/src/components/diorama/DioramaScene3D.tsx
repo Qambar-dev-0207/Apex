@@ -4,11 +4,13 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
+  DRAWER_DATA,
   DioramaWorldState,
   STEP_BLOCKS,
   evaluateDioramaWorld,
 } from "../../lib/dioramaWorld";
 import {
+  buildExternalSlipTex,
   buildFileTileTexture,
   buildGateSignTexture,
   buildLuggageTagTexture,
@@ -16,6 +18,8 @@ import {
 } from "../../lib/dioramaMaterials";
 import { getEffectiveProgress } from "../../lib/scrollStore";
 import { getShotState } from "../../lib/shots";
+import { getRewindBeat } from "../../lib/rewind";
+import { updateShotSync } from "../../lib/shotSyncStore";
 import { penAudio } from "../../lib/penAudio";
 import { StepBlockAsset } from "./StepBlockAsset";
 import { BackupsDrawerAsset } from "./BackupsDrawerAsset";
@@ -23,6 +27,7 @@ import { FileTileAsset } from "./FileTileAsset";
 import { VerifyGateAsset } from "./VerifyGateAsset";
 import { AnatomyBlockBeat } from "./AnatomyBlockBeat";
 import { DependencyCords } from "./DependencyCords";
+import { CopyArcTrailVfx } from "./DioramaVfx";
 import { PaperBoxEdges, PaperPlaneEdges } from "./PaperPrimitives";
 
 declare global {
@@ -54,15 +59,23 @@ export function DioramaScene3D() {
   const lastPinnedCountRef = useRef<number>(0);
   const lastVerifiedCountRef = useRef<number>(0);
   const lastTabIdxRef = useRef<number>(-1);
+  const lastGateStateRef = useRef<string>("idle");
+  const lastCopyActiveRef = useRef<boolean>(false);
 
   const blockGroupRefs = useRef<(THREE.Group | null)[]>([]);
   const projBox = useMemo(() => new THREE.Box3(), []);
   const projVec = useMemo(() => new THREE.Vector3(), []);
 
-  // Pre-cached persistent textures for PLAN sheet note, lane signs, tags & snap copy tile
+  // Pre-cached persistent textures for PLAN sheet note, lane signs, external slip, copy2 badge, tags & tiles
   const planNoteTex = useMemo(() => buildPlanNoteTexture(), []);
   const snapStationTex = useMemo(() => buildGateSignTexture("SNAPSHOT", "station"), []);
   const runStationTex = useMemo(() => buildGateSignTexture("RUN", "station"), []);
+  const restoreStationTex = useMemo(() => buildGateSignTexture("RESTORE", "station"), []);
+  const copyArcBadgeTex = useMemo(
+    () => buildGateSignTexture(DRAWER_DATA.copyArcLabel, "station"),
+    []
+  );
+  const externalSlipTex = useMemo(() => buildExternalSlipTex(), []);
   const snapCopyTex = useMemo(
     () => buildFileTileTexture({ editProgress: 0, failed: false, restored: false }),
     []
@@ -79,6 +92,9 @@ export function DioramaScene3D() {
   useEffect(() => () => planNoteTex.dispose(), [planNoteTex]);
   useEffect(() => () => snapStationTex.dispose(), [snapStationTex]);
   useEffect(() => () => runStationTex.dispose(), [runStationTex]);
+  useEffect(() => () => restoreStationTex.dispose(), [restoreStationTex]);
+  useEffect(() => () => copyArcBadgeTex.dispose(), [copyArcBadgeTex]);
+  useEffect(() => () => externalSlipTex.dispose(), [externalSlipTex]);
   useEffect(() => () => snapCopyTex.dispose(), [snapCopyTex]);
   useEffect(() => {
     return () => {
@@ -117,7 +133,48 @@ export function DioramaScene3D() {
           penAudio.playGatePassTick();
         }
         lastVerifiedCountRef.current = verCount;
+
+        // Shot 05/06 gate reject slam & restore pass tick
+        if (w.verifyGate.gateState !== lastGateStateRef.current) {
+          if (w.verifyGate.gateState === "fail" && w.shotIndex === 4) {
+            penAudio.playGateRejectSlam();
+          } else if (w.verifyGate.gateState === "pass" && w.shotIndex === 5) {
+            penAudio.playGatePassTick();
+          }
+          lastGateStateRef.current = w.verifyGate.gateState;
+        }
+
+        // Shot 06 shutil.copy2() retrieval whoosh
+        const copyActive = w.shotIndex === 5 && w.snapCopyTile.visible;
+        if (copyActive && !lastCopyActiveRef.current) {
+          penAudio.playCopyWhoosh();
+        }
+        lastCopyActiveRef.current = copyActive;
+      } else {
+        lastGateStateRef.current = "idle";
+        lastCopyActiveRef.current = false;
       }
+    }
+
+    // Bidirectional Shot 06 HUD & DOM state sync + acceptance telemetry
+    if (w.shotIndex === 5) {
+      const beat = getRewindBeat(w.localProgress);
+      updateShotSync({ shot06Restored: beat.restored });
+      window.__APEX_REWIND_METRICS__ = {
+        s: beat.s,
+        rowIdx: beat.rowIdx,
+        restored: beat.restored,
+        bleed: beat.bleed,
+        tear: beat.tear,
+        retrieve: beat.retrieve,
+        restoreBlocks: beat.restoreBlocks,
+        nodeCount: w.blocks.length,
+        apiSlipStatic:
+          w.externalSlip.visible &&
+          Math.abs(w.externalSlip.position[0] - 1.24) < 0.001,
+      };
+    } else if (w.shotIndex < 5) {
+      updateShotSync({ shot06Restored: false });
     }
 
     // Measure projected screen width (px) of every visible Step Block for >= 120px Playwright gate
@@ -257,6 +314,24 @@ export function DioramaScene3D() {
               <PaperBoxEdges width={0.56} height={0.2} depth={0.025} color="#151B28" />
             </group>
           )}
+
+          {worldSnapshot.lane.activeStation === "RESTORE" && (
+            <group position={[-0.96, 0.44, -0.06]}>
+              <mesh position={[0, -0.24, 0]}>
+                <cylinderGeometry args={[0.014, 0.014, 0.48, 8]} />
+                <meshBasicMaterial color="#151B28" toneMapped={false} />
+              </mesh>
+              <mesh position={[0, 0.03, 0]}>
+                <boxGeometry args={[0.66, 0.2, 0.025]} />
+                <meshBasicMaterial color="#F4F1EA" toneMapped={false} />
+              </mesh>
+              <mesh position={[0, 0.03, 0.015]}>
+                <planeGeometry args={[0.64, 0.185]} />
+                <meshBasicMaterial map={restoreStationTex} toneMapped={false} />
+              </mesh>
+              <PaperBoxEdges width={0.66} height={0.2} depth={0.025} color="#151B28" />
+            </group>
+          )}
         </group>
       )}
 
@@ -365,6 +440,60 @@ export function DioramaScene3D() {
           position={worldSnapshot.fileTile.position}
           scale={worldSnapshot.fileTile.scale}
         />
+      )}
+
+      {/* Shot 06 TEAR OUT: Falling failed `src/calc.py` detaching along deterministic spin */}
+      {worldSnapshot.damagedTileDrop.visible && (
+        <group
+          name="diorama-falling-scrap"
+          position={worldSnapshot.damagedTileDrop.position}
+          rotation={worldSnapshot.damagedTileDrop.rotation}
+          scale={worldSnapshot.damagedTileDrop.scale}
+        >
+          <FileTileAsset editProgress={1} failed restored={false} />
+        </group>
+      )}
+
+      {/* Shot 06 RETRIEVE: Dashed arc trail + `shutil.copy2()` label */}
+      {worldSnapshot.copyArcBadge.visible && (
+        <group>
+          <CopyArcTrailVfx
+            progress={worldSnapshot.copyArcBadge.progress}
+            start={[-0.98, 0.3, 0.62]}
+            end={[0.42, 0.22, 0.68]}
+            peakHeight={0.46}
+          />
+          <group position={worldSnapshot.copyArcBadge.position}>
+            <mesh>
+              <boxGeometry args={[0.78, 0.2, 0.022]} />
+              <meshBasicMaterial color="#F4F1EA" toneMapped={false} />
+            </mesh>
+            <mesh position={[0, 0, 0.013]}>
+              <planeGeometry args={[0.76, 0.185]} />
+              <meshBasicMaterial map={copyArcBadgeTex} toneMapped={false} />
+            </mesh>
+            <PaperBoxEdges width={0.78} height={0.2} depth={0.022} color="#151B28" />
+          </group>
+        </group>
+      )}
+
+      {/* Desk Edge: Untouched External API Slip ("NOT SNAPSHOTTED") across Shots 05 & 06 */}
+      {worldSnapshot.externalSlip.visible && (
+        <group position={worldSnapshot.externalSlip.position} rotation={[0, -0.14, 0]}>
+          <mesh position={[0.03, 0.004, 0.03]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[0.76, 0.39]} />
+            <meshBasicMaterial color="#CFC7B4" transparent opacity={0.52} toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 0.014, 0]}>
+            <boxGeometry args={[0.72, 0.022, 0.35]} />
+            <meshBasicMaterial color="#EBE5D5" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 0.027, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[0.7, 0.335]} />
+            <meshBasicMaterial map={externalSlipTex} toneMapped={false} />
+          </mesh>
+          <PaperBoxEdges width={0.72} height={0.022} depth={0.35} color="#525760" />
+        </group>
       )}
     </group>
   );

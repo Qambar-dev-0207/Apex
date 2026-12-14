@@ -207,6 +207,7 @@ function CheckpointStackWorld({
   const tether1Ref = useRef<THREE.Mesh>(null);
   const tether2Ref = useRef<THREE.Mesh>(null);
   const penRef = useRef<THREE.Group>(null);
+  const penBandMatRef = useRef<THREE.MeshBasicMaterial>(null);
 
   useEffect(() => {
     return () => {
@@ -249,17 +250,23 @@ function CheckpointStackWorld({
       ? Math.floor(p * 240) / 8
       : Math.floor(state.clock.elapsedTime * 8) / 8;
 
+    if (penBandMatRef.current) {
+      const useRedPen =
+        activeIndex === 4 || (activeIndex === 5 && localProgress < 0.7);
+      penBandMatRef.current.color.set(useRedPen ? "#B91C2E" : "#151B28");
+    }
+
     if (activeOutlineRef.current) {
       const mat = activeOutlineRef.current.material as THREE.ShaderMaterial;
       mat.uniforms.uStepTime.value = steppedTime;
     }
 
     // --- 1. Update Subject Geometries Purely From Scroll Progress ---
-    const inDioramaPhase = activeIndex >= 1 && activeIndex <= 3;
+    const inDioramaPhase = activeIndex >= 1 && (activeIndex <= 4 || (activeIndex === 5 && shot06Enabled));
     let drawCount = 0;
     if (activeIndex === 0) {
       drawCount = Math.round(clamp01(localProgress * 1.4) * 5);
-    } else if (!inDioramaPhase && activeIndex >= 4 && (activeIndex === 4 || (activeIndex === 5 && !shot06Enabled))) {
+    } else if (!inDioramaPhase && activeIndex >= 4 && activeIndex === 5 && !shot06Enabled) {
       drawCount = 10;
     } else {
       drawCount = 0;
@@ -300,17 +307,22 @@ function CheckpointStackWorld({
         penRef.current.position.set(1.38 + jitterX, 0.32 + jitterY, 0.58);
         penRef.current.visible = true;
       } else if (activeIndex === 3) {
-        // Track pen nib directly onto FileTile src/calc.py lines ([0.68, 0, 0.68]) while Step 3 executes
+        // Track pen nib directly onto FileTile src/calc.py lines ([0.42, 0, 0.68]) while Step 3 executes
         const writingU = clamp01((localProgress - 0.48) / 0.32);
         const isWriting = localProgress >= 0.46 && localProgress <= 0.84;
-        const penX = isWriting ? lerpNum(0.46, 0.88, writingU) : 1.32;
+        const penX = isWriting ? lerpNum(0.16, 0.60, writingU) : 1.32;
         const penZ = isWriting ? (writingU < 0.5 ? 0.62 : 0.72) : 0.72;
         const penY = isWriting ? 0.24 : 0.36;
         penRef.current.position.set(penX + jitterX, penY + jitterY, penZ);
         penRef.current.visible = true;
+      } else if (activeIndex === 4) {
+        // Shot 05 failure: park pen right of src/calc.py so REJECTED & SyntaxError line 2 stay clear
+        penRef.current.position.set(0.92 + jitterX, 0.34 + jitterY, 0.88);
+        penRef.current.visible = true;
       } else if (activeIndex === 5 && shot06Enabled) {
-        penRef.current.position.set(0.68 + jitterX, 0.35 + jitterY, 0.12);
-        penRef.current.visible = localProgress >= 0.78;
+        // Shot 06 restore: pen draws final verification tick on restored Block 4 (4. Verify)
+        penRef.current.position.set(0.58 + jitterX, 0.36 + jitterY, 0.08);
+        penRef.current.visible = localProgress >= 0.72;
       } else {
         penRef.current.position.set(1.45 + jitterX, 0.25, 0.78);
         penRef.current.visible = activeIndex < 6;
@@ -635,10 +647,11 @@ function CheckpointStackWorld({
       const cardSafeLeft = Math.min(stageDampRef.current.left, 456);
       const minLeftAllowed = cardSafeLeft + halfEstW * 0.98;
       targetStageCx = Math.max(minLeftAllowed, Math.min(stageCx, maxRightAllowed - fanHalfW));
-    } else if (shot06Enabled && activeIndex === 5 && size.width >= 1024) {
-      const maxRightAllowed = size.width - 96;
-      const stackHalfW = halfEstW * 1.06;
-      const minLeftAllowed = stageDampRef.current.left + halfEstW * 1.1;
+    } else if (activeIndex === 5 && size.width >= 1024) {
+      // Keep Shot 06 right-edge gate clear of HUD right rail while clear of left DOM card
+      const maxRightAllowed = size.width - 132;
+      const stackHalfW = halfEstW * 0.96;
+      const minLeftAllowed = stageDampRef.current.left + halfEstW * 0.92;
       targetStageCx = Math.max(minLeftAllowed, Math.min(stageCx, maxRightAllowed - stackHalfW));
     }
     const desiredCenter: [number, number] | undefined =
@@ -843,11 +856,11 @@ function CheckpointStackWorld({
           ))}
         </group>
 
-        {/* Shots 02-06 Unified Paper-Craft Diorama (Phase 3: Shots 02-04 active) */}
+        {/* Shots 02-06 Unified Paper-Craft Diorama */}
         <DioramaScene3D />
 
-        {/* Shot 06: Progress-Driven Rewind & Checkpointed Recovery Scene (behind ?sheets=06 flag) */}
-        <RewindSheetScene enabled={shot06Enabled} />
+        {/* Legacy RewindSheetScene retained cleanly off when DioramaScene3D owns Shot 06 */}
+        <RewindSheetScene enabled={false} />
 
         {/* Shot 07: Five Real Lab Notebook Evidence Sheets (behind ?sheets=07 flag) */}
         <EvidenceFanScene enabled={shot07Enabled} />
@@ -922,7 +935,7 @@ function CheckpointStackWorld({
           </mesh>
           <mesh position={[0, -0.02, 0]}>
             <cylinderGeometry args={[0.048, 0.042, 0.12, 10]} />
-            <meshBasicMaterial color="#B91C2E" />
+            <meshBasicMaterial ref={penBandMatRef} color="#151B28" />
           </mesh>
           <mesh position={[0, -0.17, 0]} rotation={[Math.PI, 0, 0]}>
             <coneGeometry args={[0.042, 0.2, 8]} />
