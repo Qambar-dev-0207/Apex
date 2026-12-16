@@ -1,12 +1,12 @@
 # APEX Mobile v2 Specification (`BRANCH: mobile-v2`) — Phase 0
 
-## 1. Prerequisite Audit (`main` at `00ed453`)
+## 1. Prerequisite Audit (`main` merged at `5a2d7f5`)
 
 | Prerequisite Branch | Present on `main`? | Evidence & Adaptation Plan |
 | --- | --- | --- |
 | `perf-pass` | **Merged** | `PERF_REPORT.md`, `src/lib/perfFlags.ts`, `scripts/bench.mjs`, GPU `PerformanceMonitor` tiering are active on `main`. |
 | `color-system` | **Merged** | `00ed453` (`src/lib/tokens.ts`, `tests/color-system.mjs`, `COLOR_REPORT.md`, RGBA8 semantic ink pipeline) is active on `main`. |
-| `harness-story` | **Missing (not merged)** | `harness-story` exists only as an unimplemented Phase 0 branch; `main` still uses `"APEX / REEL 01"`, `"APEX plans a task as a graph..."`, and no cobalt pen tether/spool. **Adaptation**: do NOT rebuild `harness-story`. Keep existing `main` copy meaning (`"Checks its work. Undoes its mistakes."`), existing cobalt semantic system on diorama rails/gate/drawer (`tokens.ts`), and include the required Shot 01 category line (`"Local-first multi-agent Python framework"` / `"APEX plans a task as a graph..."`) in both mobile Shot 01 card & failure page without inventing unmerged `harness-story` strings. |
+| `harness-story` | **Merged** | `5a2d7f5` (`HarnessRigAsset.tsx`, `"APEX / AGENT HARNESS"`, `"A local-first harness for AI agents."`, `"APEX is a harness for AI agents."`, `"AI agent"` pen tag, Shot 02 wrap + tether + 4 cobalt verbs) is active on `main` and preserved in `mobile-v2`. |
 
 ---
 
@@ -57,10 +57,10 @@ All core facts, category line, Shot 07 caveats/sample counts, and Shot 06 rollba
 
 | Element | Desktop Copy (Unchanged on Desktop) | Portrait (`< 768px` / `aspect < 0.85`) Copy | Rationale & Preservation Check |
 | --- | --- | --- | --- |
-| **Header Nav Sublabel** | `/ REEL 01` | `agent harness` (compact right of wordmark, cobalt dot) | Surfaces category immediately on 320–430px header width. |
-| **Shot 01 Category Line** | Implicit / `LOCAL-FIRST PYTHON // 3.10+ // MIT` | `"Local-first multi-agent Python harness."` (visible above headline at `0ms`, cobalt underline) | Satisfies mandatory category line above the fold on 320–430px without scrolling. |
+| **Header Nav Sublabel** | `/ AGENT HARNESS` | `agent harness` (compact right of wordmark, cobalt dot) | Surfaces category immediately on 320–430px header width. |
+| **Shot 01 Category Line** | `"A local-first harness for AI agents."` | `"A local-first harness for AI agents."` (unchanged, cobalt underline) | Satisfies mandatory category line above the fold on 320–430px without scrolling. |
 | **Shot 01 Headline** | `"Checks its work. Undoes its mistakes."` | `"Checks its work. Undoes its mistakes."` (unchanged) | Headline preserved verbatim. |
-| **Shot 01 Subhead** | `"APEX plans a task as a graph, snapshots before edits, and restores clean files on failure."` | `"Plans tasks as a graph, snapshots before edits, restores files on failure."` | Fits within 2 lines inside `38svh` sheet at `16px`; meaning preserved 100%. |
+| **Shot 01 Subhead** | `"APEX is a harness for AI agents. It plans a task as a graph, snapshots before edits, and restores clean files on failure."` | `"APEX is a harness for AI agents. Plans graphs, snapshots edits, restores clean files."` | Keeps category sentence + fits inside `38svh` bottom sheet at `16px`. |
 | **Shot 02 Body** | `"Every goal compiles into a dependency graph."` / `"Five ordered nodes lock before a single byte on disk is touched."` | `"Goal compiles into a dependency graph."` / `"Five nodes lock before disk is touched."` | Removes 4 filler words so heading fits 2 lines at `320–390px`. |
 | **Shot 03 Body** | `"Snapshot first, edit second."` / `"AgentHarness copies touched files to backups/harness_<ts>/ before mutating disk."` | `"Snapshot first, edit second."` / `"Copies touched files to backups/harness_<ts>/ before writing."` | Keeps real path `backups/harness_<ts>/`, fits compact merged plan+snapshot card. |
 | **Shot 04 Body** | `"Local tools run on disk. Cloud models tether above."` / `"Router sends planning to Gemini and edits to Groq while checkpoints stay on your drive."` | `"Local on disk. Cloud tethered above."` / `"Plans on Gemini, edits on Groq; checkpoints stay local."` | Keeps real model providers + local-disk distinction under `38svh`. |
@@ -77,8 +77,8 @@ All core facts, category line, Shot 07 caveats/sample counts, and Shot 06 rollba
 Every 3D label uses upright camera-facing sprites/planes in portrait mode (`<= 4` simultaneous 3D labels + concise HUD top-left slate):
 
 - **HUD (Portrait `< 0.85` aspect)**: Top bar (`wordmark` + `"agent harness"` + Menu button), Top-left slate (`"03 / 08"` + shot title at `13px`, weight `500`, safe-area inset), thin right-edge progress line, **timecode rendered ONLY in Shot 06** (counting backward), empty bottom HUD chrome (`01`/`08` reserve bottom for sticky thumb CTA bar).
-- **Shot 01**: Sheet headline (`Checks its work. Undoes its mistakes.`), category line (`Local-first multi-agent Python framework`), zero extra 3D floating labels.
-- **Shot 02**: `1. Inspect` .. `5. Run checks` (top card labels, upright), `disk untouched`, `src/calc.py`.
+- **Shot 01**: Sheet headline (`Checks its work. Undoes its mistakes.`), category line (`A local-first harness for AI agents.`), `"AI agent"` pen tag.
+- **Shot 02**: `1. Inspect` .. `5. Run checks` (top card labels, upright), `AI agent`, `harness`, `plan / snapshot / verify / restore`.
 - **Shot 03**: `SNAPSHOT`, `SNAP 03`, `backups/harness_ts/`, `src/calc.py`.
 - **Shot 04**: `RUN`, `local`, `cloud`, `VERIFY`.
 - **Shot 05**: `VERIFY`, `REJECTED`, `SyntaxError line 2`, `NOT SNAPSHOTTED`.
