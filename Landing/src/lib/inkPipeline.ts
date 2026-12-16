@@ -774,8 +774,8 @@ export interface InkStainSpec {
 }
 
 export interface BakedSheetResult {
-  inkTexture: THREE.DataTexture;
-  stainTexture: THREE.DataTexture;
+  inkTexture: THREE.Texture;
+  stainTexture: THREE.Texture;
   protectedRects: RectBox[];
   stainRects: RectBox[];
   overlapViolations: number;

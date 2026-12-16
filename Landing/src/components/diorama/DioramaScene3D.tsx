@@ -22,6 +22,7 @@ import { getShotState } from "../../lib/shots";
 import { getRewindBeat } from "../../lib/rewind";
 import { updateShotSync } from "../../lib/shotSyncStore";
 import { penAudio } from "../../lib/penAudio";
+import { triggerHapticPulse } from "../../lib/touchFeatures";
 import { SEMANTIC_TOKENS } from "../../lib/tokens";
 import { StepBlockAsset } from "./StepBlockAsset";
 import { BackupsDrawerAsset } from "./BackupsDrawerAsset";
@@ -144,12 +145,14 @@ export function DioramaScene3D({
         }
         lastVerifiedCountRef.current = verCount;
 
-        // Shot 05/06 gate reject slam & restore pass tick
+        // Shot 05/06 gate reject slam & restore pass tick + guarded Android haptics
         if (w.verifyGate.gateState !== lastGateStateRef.current) {
           if (w.verifyGate.gateState === "fail" && w.shotIndex === 4) {
             penAudio.playGateRejectSlam();
+            triggerHapticPulse(12);
           } else if (w.verifyGate.gateState === "pass" && w.shotIndex === 5) {
             penAudio.playGatePassTick();
+            triggerHapticPulse([10, 40, 14]);
           }
           lastGateStateRef.current = w.verifyGate.gateState;
         }

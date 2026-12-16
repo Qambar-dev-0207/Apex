@@ -5,7 +5,8 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { getEffectiveProgress } from "../lib/scrollStore";
-import { useMotionMode } from "../lib/motionMode";
+import { loadPrebakedSheet } from "../lib/bakedTextureLoader";
+import { getMotionMode, useMotionMode } from "../lib/motionMode";
 import { getPerfFlags } from "../lib/perfFlags";
 import { getShotState } from "../lib/shots";
 import {
@@ -107,7 +108,11 @@ export function EndCardSheetScene({ enabled }: { enabled: boolean }) {
       bakeStateRef.current = "baking";
       const myGen = ++bakeGenRef.current;
       const qr = encodeQrByteM(QR_SOURCE_URL);
-      const res = await bakeContactSheetInk(qr);
+      const mm = getMotionMode();
+      const usePrebaked = mm.isPortrait || mm.isTouch;
+      const res =
+        (usePrebaked ? await loadPrebakedSheet("shot08-contact") : null) ??
+        (await bakeContactSheetInk(qr));
       if (bakeGenRef.current !== myGen) {
         res.inkTexture.dispose();
         res.stainTexture.dispose();

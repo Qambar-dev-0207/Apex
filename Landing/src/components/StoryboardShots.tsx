@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Check, Copy, ExternalLink } from "lucide-react";
+import { Check, Copy, ExternalLink, Share2, UserPlus } from "lucide-react";
 import {
   CONTACT_CREDIT,
   CONTACT_LABEL,
@@ -19,8 +19,9 @@ import {
   SHOTS,
   getShotState,
 } from "../lib/shots";
-import { getShotSyncState, subscribeShotSync } from "../lib/shotSyncStore";
+import { getShotSyncState, subscribeShotSync, updateShotSync } from "../lib/shotSyncStore";
 import { scrollToShot, subscribeScroll } from "../lib/scrollStore";
+import { downloadOwnerVCard, shareOrCopyCommand } from "../lib/touchFeatures";
 import ShotFrame from "./ShotFrame";
 import { SerifWithLiningNumerals } from "./TypographicHelpers";
 
@@ -99,12 +100,14 @@ export default function StoryboardShots({
   hero3DActive?: boolean;
   heroSlot: React.ReactNode;
 }) {
-  const { isPortrait } = useMotionMode();
+  const { isPortrait, calmMotion } = useMotionMode();
   const checkpointCounterRef = useRef<HTMLSpanElement>(null);
   const revertContainerRef = useRef<HTMLDivElement>(null);
+  const evidenceCarouselRef = useRef<HTMLDivElement>(null);
 
   const [termTab, setTermTab] = useState(0);
   const [termCopied, setTermCopied] = useState(false);
+  const [termShared, setTermShared] = useState(false);
   const [barCopied, setBarCopied] = useState(false);
   const [activeEvidenceIdx, setActiveEvidenceIdx] = useState(0);
   const isClient = useSyncExternalStore(emptySubscribe, () => true, () => false);
@@ -112,9 +115,44 @@ export default function StoryboardShots({
 
   useEffect(() => {
     return subscribeShotSync(() => {
-      setActiveEvidenceIdx(getShotSyncState().activeEvidenceIdx);
+      const sync = getShotSyncState();
+      setActiveEvidenceIdx(sync.activeEvidenceIdx);
+      const carousel = evidenceCarouselRef.current;
+      if (isPortrait && carousel && sync.evidenceManualIdx === null) {
+        const cardW = carousel.clientWidth;
+        if (cardW > 0) {
+          const targetLeft = sync.activeEvidenceIdx * cardW;
+          if (Math.abs(carousel.scrollLeft - targetLeft) > cardW * 0.35) {
+            carousel.scrollTo({ left: targetLeft, behavior: calmMotion ? "auto" : "smooth" });
+          }
+        }
+      }
     });
-  }, []);
+  }, [isPortrait, calmMotion]);
+
+  const handleEvidenceCarouselScroll = () => {
+    const carousel = evidenceCarouselRef.current;
+    if (!carousel || carousel.clientWidth <= 0) return;
+    const idx = Math.max(
+      0,
+      Math.min(
+        EVIDENCE_ITEMS.length - 1,
+        Math.round(carousel.scrollLeft / carousel.clientWidth)
+      )
+    );
+    updateShotSync({ activeEvidenceIdx: idx, evidenceManualIdx: idx });
+  };
+
+  const selectEvidenceSlide = (idx: number) => {
+    updateShotSync({ activeEvidenceIdx: idx, evidenceManualIdx: idx });
+    const carousel = evidenceCarouselRef.current;
+    if (carousel && carousel.clientWidth > 0) {
+      carousel.scrollTo({
+        left: idx * carousel.clientWidth,
+        behavior: calmMotion ? "auto" : "smooth",
+      });
+    }
+  };
 
   // Sync Shot 03 counter (01..04) and Shot 06 revert diff lines purely from scroll progress
   useEffect(() => {
@@ -158,6 +196,14 @@ export default function StoryboardShots({
       setTimeout(() => setTermCopied(false), 1800);
     } catch {
       setTermCopied(false);
+    }
+  };
+
+  const handleShareTerminal = async () => {
+    const res = await shareOrCopyCommand(activeTab.cmd);
+    if (res === "shared" || res === "copied") {
+      setTermShared(true);
+      setTimeout(() => setTermShared(false), 1800);
     }
   };
 
@@ -430,6 +476,63 @@ export default function StoryboardShots({
             {isPortrait ? SHOTS[6].mobileSubline : `${EVIDENCE_META.subline}.`}
           </p>
 
+          {/* Portrait Shot 07: Horizontal Swipeable Sheet Carousel synced with 3D fan + pagination dots */}
+          {isPortrait && (
+            <div className="space-y-2">
+              <div
+                ref={evidenceCarouselRef}
+                onScroll={handleEvidenceCarouselScroll}
+                data-evidence-carousel="true"
+                className="flex overflow-x-auto snap-x snap-mandatory overscroll-x-contain border border-[rgba(17,17,17,0.2)] bg-[#F4F1EA]"
+              >
+                {EVIDENCE_ITEMS.map((item) => (
+                  <article
+                    key={item.id}
+                    data-evidence-slide={item.id}
+                    className="w-full shrink-0 snap-center p-2.5 space-y-1"
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-mono-label text-[14px] font-medium text-[#525760] tabular-slashed">
+                        {item.sheetCode}
+                      </span>
+                      <span className="font-mono-label text-[15px] font-semibold text-[#13663F] tabular-slashed">
+                        {item.figure} {item.label}
+                      </span>
+                    </div>
+                    <p className="font-mono-label text-[14px] font-medium leading-[1.4] text-[#111111]">
+                      {item.detail}
+                    </p>
+                  </article>
+                ))}
+              </div>
+              <div
+                role="tablist"
+                aria-label="Evidence notebook sheets"
+                className="flex items-center justify-center gap-1"
+              >
+                {EVIDENCE_ITEMS.map((item, idx) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeEvidenceIdx === idx}
+                    aria-label={`Inspect ${item.sheetCode}: ${item.label}`}
+                    onClick={() => selectEvidenceSlide(idx)}
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center cursor-pointer"
+                  >
+                    <span
+                      className={`block rounded-full transition-all ${
+                        activeEvidenceIdx === idx
+                          ? "w-5 h-2 bg-[#111111]"
+                          : "w-2 h-2 bg-[rgba(17,17,17,0.32)]"
+                      }`}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <details
             data-evidence-details="true"
             className="border-t border-[rgba(17,17,17,0.18)] pt-2"
@@ -514,16 +617,29 @@ export default function StoryboardShots({
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={handleCopyTerminal}
-                className={`inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-2.5 rounded-[3px] border border-[rgba(244,241,234,0.28)] font-mono-label ${
-                  isPortrait ? "text-[14px] font-medium" : "text-[11px]"
-                } text-[#F4F1EA] hover:bg-[#F4F1EA] hover:text-[#111111] cursor-pointer`}
-              >
-                {termCopied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-                <span>{termCopied ? "Copied" : "Copy"}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                {isPortrait && (
+                  <button
+                    type="button"
+                    onClick={handleShareTerminal}
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-2.5 rounded-[3px] border border-[rgba(244,241,234,0.28)] font-mono-label text-[14px] font-medium text-[#F4F1EA] cursor-pointer"
+                    aria-label="Share setup command"
+                  >
+                    {termShared ? <Check size={12} aria-hidden="true" /> : <Share2 size={12} aria-hidden="true" />}
+                    <span>{termShared ? "Shared" : "Share"}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopyTerminal}
+                  className={`inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-2.5 rounded-[3px] border border-[rgba(244,241,234,0.28)] font-mono-label ${
+                    isPortrait ? "text-[14px] font-medium" : "text-[11px]"
+                  } text-[#F4F1EA] hover:bg-[#F4F1EA] hover:text-[#111111] cursor-pointer`}
+                >
+                  {termCopied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                  <span>{termCopied ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
             </div>
             <pre
               id="term-tabpanel"
@@ -572,10 +688,21 @@ export default function StoryboardShots({
             </a>
           </div>
 
-          {/* Portrait plain DOM contact strip (since <Html transform> links are omitted on mobile portrait) */}
+          {/* Portrait plain DOM contact strip + Save Contact (.vcf) */}
           {isPortrait && (
-            <footer className="pt-2 border-t border-[rgba(17,17,17,0.18)] space-y-1">
-              <p className="font-mono-label text-[14px] font-medium text-[#33373E]">{CONTACT_CREDIT}</p>
+            <footer className="pt-2 border-t border-[rgba(17,17,17,0.18)] space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-mono-label text-[14px] font-medium text-[#33373E]">{CONTACT_CREDIT}</p>
+                <button
+                  type="button"
+                  onClick={() => downloadOwnerVCard(isClient)}
+                  data-save-vcard="true"
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 ink-btn font-mono-label text-[14px] font-medium cursor-pointer"
+                >
+                  <UserPlus size={14} aria-hidden="true" />
+                  <span>Save contact</span>
+                </button>
+              </div>
               <ul className="space-y-1 font-mono-label text-[14px] font-medium">
                 {contactRows.map((row) => (
                   <li key={row.id} className="flex flex-wrap items-center gap-2">

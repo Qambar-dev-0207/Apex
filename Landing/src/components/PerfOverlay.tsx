@@ -56,7 +56,10 @@ export default function PerfOverlay() {
       className="fixed bottom-12 left-4 z-[80] w-[320px] border border-[#111111] bg-[rgba(244,241,234,0.95)] p-2.5 text-[#111111] font-mono-label text-[11px] leading-[1.45] pointer-events-auto shadow-none"
     >
       <div className="flex items-center justify-between border-b border-[rgba(17,17,17,0.2)] pb-1 mb-1.5 font-semibold">
-        <span>PERF // TIER {snap.activeTier}</span>
+        <span>
+          PERF // TIER {snap.activeTier}
+          {snap.thermalLocked ? " (THERMAL LOCK)" : snap.isMobileTiered ? " (MOB)" : ""}
+        </span>
         <span>
           {snap.fps} FPS ({snap.cpuFrameMs.toFixed(2)}ms)
         </span>
@@ -69,7 +72,9 @@ export default function PerfOverlay() {
         <span>Tris: {snap.triangles}</span>
         <span>Textures: {snap.textures}</span>
         <span>Geoms: {snap.geometries}</span>
-        <span>Est VRAM: {snap.estTextureMB.toFixed(2)} MB</span>
+        <span>
+          VRAM: {snap.estTextureMB.toFixed(1)}/{snap.vramBudgetMB} MB
+        </span>
         <span>JS Heap: {snap.usedJSHeapMB !== null ? `${snap.usedJSHeapMB} MB` : "N/A"}</span>
         <span>LongTasks: {snap.longTaskCount}</span>
         <span>Max LT: {snap.maxLongTaskMs}ms</span>
@@ -77,6 +82,9 @@ export default function PerfOverlay() {
 
       <div className="mt-1.5 pt-1 border-t border-[rgba(17,17,17,0.16)] text-[10px] text-[#33373E] break-all">
         <div>GPU: {snap.renderer}</div>
+        {snap.thermalDowngradeReason && (
+          <div className="text-[#8A5A00]">Thermal: {snap.thermalDowngradeReason}</div>
+        )}
         {offList.length > 0 && <div className="text-[#B91C2E]">OFF: {offList.join(", ")}</div>}
       </div>
     </aside>

@@ -110,6 +110,11 @@ export interface PerfRuntimeSnapshot {
   longTaskCount: number;
   maxLongTaskMs: number;
   activeTier: QualityTier;
+  stableFrameStreak: number;
+  thermalLocked: boolean;
+  thermalDowngradeReason: string | null;
+  isMobileTiered: boolean;
+  vramBudgetMB: number;
   vendor: string;
   renderer: string;
   isSoftwareRenderer: boolean;
@@ -132,6 +137,11 @@ export const perfRuntime: PerfRuntimeSnapshot = {
   longTaskCount: 0,
   maxLongTaskMs: 0,
   activeTier: 3,
+  stableFrameStreak: 0,
+  thermalLocked: false,
+  thermalDowngradeReason: null,
+  isMobileTiered: false,
+  vramBudgetMB: 80,
   vendor: "unknown",
   renderer: "unknown",
   isSoftwareRenderer: false,

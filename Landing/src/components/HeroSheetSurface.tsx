@@ -16,6 +16,7 @@ export interface HeroSheetTelemetry {
   angleDeg: number;
   underlineProgress: number;
   underlineActive: boolean;
+  introDone: boolean;
   undoesWidth: number;
 }
 
@@ -23,6 +24,7 @@ export const heroSheetRuntime: HeroSheetTelemetry = {
   angleDeg: 13.5,
   underlineProgress: 0,
   underlineActive: false,
+  introDone: false,
   undoesWidth: 0.72,
 };
 
@@ -219,6 +221,10 @@ export default function HeroSheetSurface({
 
     heroSheetRuntime.underlineProgress = underlineT;
     heroSheetRuntime.underlineActive = !introDoneRef.current && underlineT > 0 && underlineT < 0.99;
+    heroSheetRuntime.introDone = introDoneRef.current;
+    if (!introDoneRef.current && getLoadState().introUnlocked) {
+      state.invalidate();
+    }
 
     const applyReveal = (mesh: THREE.Mesh | null, revealVal: number) => {
       const mat = mesh?.material as THREE.MeshBasicMaterial | undefined;

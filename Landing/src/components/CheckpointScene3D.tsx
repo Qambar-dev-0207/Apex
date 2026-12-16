@@ -4,11 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
+import { registerBakedExportHook } from "../lib/bakedTextureLoader";
 import { getLoadState, updateLoadMilestone } from "../lib/loadCoordinator";
 import { getMotionMode, reportWebGLFailure, clearWebGLFailure, useMotionMode } from "../lib/motionMode";
 import { getPerfFlags, perfRuntime } from "../lib/perfFlags";
 import { inkVramTracker } from "../lib/inkPipeline";
 import { getEffectiveProgress, scrollStore, subscribeScroll } from "../lib/scrollStore";
+import { subscribeShotSync } from "../lib/shotSyncStore";
 import { getStageRect } from "../lib/stageStore";
 import { SEMANTIC_TOKENS } from "../lib/tokens";
 
@@ -233,6 +235,9 @@ function CheckpointStackWorld({
   const cpuRingCountRef = useRef(0);
   const lastTexCountRef = useRef(-1);
   const estTexMbRef = useRef(0);
+  const stableStreakRef = useRef(0);
+  const thermalSamplesRef = useRef<{ t: number; dtMs: number }[]>([]);
+  const tierInitializedRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -936,6 +941,70 @@ function CheckpointStackWorld({
       lastLoggedOverlapRef.current = anyOverlap;
     }
 
+    // Initialize Mobile Tier 1 start vs Desktop Tier 3 (unless ?tier= override is set)
+    if (!tierInitializedRef.current) {
+      tierInitializedRef.current = true;
+      const flags = getPerfFlags();
+      const mobTiered = isPortrait || getMotionMode().isTouch;
+      perfRuntime.isMobileTiered = mobTiered;
+      perfRuntime.vramBudgetMB = mobTiered ? 48 : 80;
+      perfRuntime.activeTier = flags.tierOverride ?? (mobTiered ? 1 : 3);
+      perfRuntime.stableFrameStreak = 0;
+      perfRuntime.thermalLocked = false;
+      perfRuntime.thermalDowngradeReason = null;
+    }
+
+    // Demand-mode invalidation: keep rendering ONLY while camera/damping settles (zero idle GPU burn)
+    const camErr =
+      Math.abs(fCur.yaw - targetFraming.yaw) +
+      Math.abs(fCur.pitch - targetFraming.pitch) +
+      Math.abs(fCur.fov - targetFraming.fov) +
+      Math.abs(fCur.fillFraction - targetFraming.fillFraction);
+    if ((calmMotion || isPortrait || getMotionMode().isTouch) && camErr > 0.0008) {
+      state.invalidate();
+    }
+
+    // Mobile Tier 1 -> Tier 2 promotion after 60 consecutive stable frames (never if ?tier= or thermalLocked)
+    const rawDeltaMs = delta * 1000;
+    const nowPerf = performance.now();
+    const tierOv = getPerfFlags().tierOverride;
+    if (
+      tierOv === null &&
+      !perfRuntime.thermalLocked &&
+      perfRuntime.isMobileTiered &&
+      perfRuntime.activeTier === 1 &&
+      rawDeltaMs > 0.5 &&
+      rawDeltaMs <= 24
+    ) {
+      stableStreakRef.current += 1;
+      perfRuntime.stableFrameStreak = stableStreakRef.current;
+      if (stableStreakRef.current >= 60) {
+        perfRuntime.activeTier = 2;
+      }
+    } else if (rawDeltaMs > 28) {
+      stableStreakRef.current = 0;
+    }
+
+    // Irreversible rolling 20-second thermal guard (never oscillates back up once tripped)
+    if (tierOv === null && !perfRuntime.thermalLocked && rawDeltaMs > 0.5 && rawDeltaMs < 250) {
+      const buf = thermalSamplesRef.current;
+      buf.push({ t: nowPerf, dtMs: rawDeltaMs });
+      const cutoff = nowPerf - 20000;
+      while (buf.length > 0 && buf[0].t < cutoff) {
+        buf.shift();
+      }
+      if (buf.length >= 120 && buf[buf.length - 1].t - buf[0].t >= 20000) {
+        const sortedDt = buf.map((x) => x.dtMs).sort((a, b) => a - b);
+        const p95Dt = sortedDt[Math.floor(sortedDt.length * 0.95)] ?? 0;
+        const threshold = perfRuntime.isMobileTiered ? 28 : 22;
+        if (p95Dt > threshold && perfRuntime.activeTier > 1) {
+          perfRuntime.activeTier = (perfRuntime.activeTier - 1) as 1 | 2 | 3;
+          perfRuntime.thermalLocked = true;
+          perfRuntime.thermalDowngradeReason = `20s p95 ${p95Dt.toFixed(1)}ms > ${threshold}ms`;
+        }
+      }
+    }
+
     // --- 4. Performance & Camera Telemetry Recording (Zero Allocations) ---
     const cpuFrameMs = performance.now() - cpuT0;
     const ring = cpuRingRef.current;
@@ -1156,19 +1225,26 @@ function CheckpointStackWorld({
   );
 }
 
-function CalmMotionInvalidator({ active }: { active: boolean }) {
+function DemandModeInvalidator({ active }: { active: boolean }) {
   const { invalidate } = useThree();
   useEffect(() => {
     if (!active) return;
     invalidate();
-    return subscribeScroll(() => invalidate());
+    const unsubScroll = subscribeScroll(() => invalidate());
+    const unsubSync = subscribeShotSync(() => invalidate());
+    return () => {
+      unsubScroll();
+      unsubSync();
+    };
   }, [active, invalidate]);
   return null;
 }
 
 export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => void }) {
-  const { isPortrait, calmMotion } = useMotionMode();
-  const [dpr, setDpr] = useState(1.5);
+  const { isPortrait, isTouch, calmMotion } = useMotionMode();
+  const isMobileCap = isPortrait || isTouch;
+  const [dpr, setDpr] = useState(isMobileCap ? 1.25 : 1.5);
+  const [fastScroll, setFastScroll] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
   const [sheetFlags, setSheetFlags] = useState(() => resolveShotContentFlags(""));
@@ -1189,15 +1265,25 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
       if (window.location.search.includes("debug=1")) {
         setDebugMode(true);
       }
+      if (window.location.search.includes("bakeExport=1")) {
+        registerBakedExportHook();
+      }
       setSheetFlags(resolveShotContentFlags(window.location.search));
+    });
+    const unsubVel = subscribeScroll(() => {
+      if (isMobileCap) {
+        const hv = scrollStore.isHighVelocity;
+        setFastScroll((prev) => (prev === hv ? prev : hv));
+      }
     });
     const onVis = () => setHidden(document.hidden);
     document.addEventListener("visibilitychange", onVis);
     return () => {
       cancelAnimationFrame(raf);
+      unsubVel();
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, []);
+  }, [isMobileCap]);
 
   const handleCreated = async ({
     gl,
@@ -1294,20 +1380,29 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
         <Canvas
           key={sceneKey}
           onCreated={handleCreated}
-          dpr={isPortrait ? [1, Math.min(1.5, dpr)] : [1, Math.min(1.75, dpr)]}
-          frameloop={hidden ? "never" : calmMotion ? "demand" : "always"}
+          dpr={isMobileCap ? (fastScroll ? [1, 1] : [1, Math.min(1.5, dpr)]) : [1, Math.min(1.75, dpr)]}
+          frameloop={hidden ? "never" : calmMotion || isMobileCap ? "demand" : "always"}
           camera={{ position: [0.05, 5.2, 1.15], fov: 38, near: 0.1, far: 50 }}
           gl={{
             antialias: true,
+            precision: isMobileCap ? "mediump" : "highp",
             powerPreference: "high-performance",
             toneMapping: THREE.NoToneMapping,
           }}
         >
           <PerformanceMonitor
-            onDecline={() => setDpr(isPortrait ? 1.0 : 1.1)}
-            onIncline={() => setDpr(isPortrait ? 1.5 : 1.65)}
+            onDecline={() => setDpr(isMobileCap ? 1.0 : 1.1)}
+            onIncline={() =>
+              setDpr(
+                isMobileCap
+                  ? perfRuntime.activeTier >= 2 && !perfRuntime.thermalLocked
+                    ? 1.5
+                    : 1.25
+                  : 1.65
+              )
+            }
           />
-          <CalmMotionInvalidator active={calmMotion} />
+          <DemandModeInvalidator active={calmMotion || isMobileCap} />
           <CheckpointStackWorld
             debugMode={debugMode}
             isPortrait={isPortrait}

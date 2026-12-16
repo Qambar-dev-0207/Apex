@@ -4,14 +4,15 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { EVIDENCE_ITEMS } from "../lib/evidence";
-import { useMotionMode } from "../lib/motionMode";
+import { loadPrebakedSheet } from "../lib/bakedTextureLoader";
+import { getMotionMode, useMotionMode } from "../lib/motionMode";
 import { createInkNotebookMaterial } from "../lib/inkShaderMaterial";
 import { bakeEvidenceSheetInk } from "../lib/inkSheetBakers";
 import { BakedSheetResult, inkVramTracker } from "../lib/inkPipeline";
 import { RectBox } from "../lib/sheetTemplate";
 import { getEffectiveProgress, scrollStore } from "../lib/scrollStore";
 import { clamp01, getShotState, lerpNum } from "../lib/shots";
-import { updateShotSync } from "../lib/shotSyncStore";
+import { getShotSyncState, updateShotSync } from "../lib/shotSyncStore";
 import { createWobblyInkMaterial } from "../lib/sketchMaterials";
 
 const FAN_SHEET_W = 2.74;
@@ -47,6 +48,7 @@ declare global {
 export default function EvidenceFanScene({ enabled }: { enabled: boolean }) {
   const { isPortrait, calmMotion } = useMotionMode();
   const groupRef = useRef<THREE.Group>(null);
+  const lastProgRef = useRef(-1);
   const sheetRefs = useRef<(THREE.Group | null)[]>([]);
   const topMatRefs = useRef<THREE.ShaderMaterial[]>([]);
   const elevSmoothRef = useRef<number[]>([1, 0, 0, 0, 0]);
@@ -110,7 +112,11 @@ export default function EvidenceFanScene({ enabled }: { enabled: boolean }) {
 
       for (let i = 0; i < EVIDENCE_ITEMS.length; i++) {
         const item = EVIDENCE_ITEMS[i];
-        const res = await bakeEvidenceSheetInk(item, { drawPenMarks: true });
+        const mm = getMotionMode();
+        const usePrebaked = mm.isPortrait || mm.isTouch;
+        const res =
+          (usePrebaked ? await loadPrebakedSheet(`shot07-${item.id}`) : null) ??
+          (await bakeEvidenceSheetInk(item, { drawPenMarks: true }));
         if (bakeGenRef.current !== myGen) {
           // Disposed mid-bake when user jumped far away
           res.inkTexture.dispose();
@@ -238,10 +244,17 @@ export default function EvidenceFanScene({ enabled }: { enabled: boolean }) {
         : Math.floor(state.clock.elapsedTime * 8) / 8;
 
     const evidenceProg = activeIndex === 6 ? localProgress : 1;
-    const targetActiveIdx = Math.min(
+    if (lastProgRef.current >= 0 && Math.abs(p - lastProgRef.current) > 0.004) {
+      updateShotSync({ evidenceManualIdx: null });
+    }
+    lastProgRef.current = p;
+
+    const scrollTargetIdx = Math.min(
       EVIDENCE_ITEMS.length - 1,
       Math.floor(evidenceProg * EVIDENCE_ITEMS.length)
     );
+    const manualIdx = getShotSyncState().evidenceManualIdx;
+    const targetActiveIdx = manualIdx !== null ? manualIdx : scrollTargetIdx;
     updateShotSync({ activeEvidenceIdx: targetActiveIdx });
 
     if (typeof window !== "undefined" && window.__APEX_EVIDENCE_METRICS__) {
