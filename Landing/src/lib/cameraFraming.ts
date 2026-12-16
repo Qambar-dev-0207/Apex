@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 export const DESKTOP_MIN_FILL_FRACTION = 0.40;
-export const MOBILE_MIN_FILL_FRACTION = 0.75;
+export const MOBILE_MIN_FILL_FRACTION = 0.85;
 export const MAX_FILL_DELTA_PER_001 = 0.08;
 
 export interface ShotFraming {
@@ -154,13 +154,15 @@ export function solveCameraFromFraming(
   const safeW = Math.max(1, vw);
   const safeH = Math.max(1, vh);
   const aspect = safeW / safeH;
-  const isMobile = safeW < 768 || aspect < 0.85;
+  const isPortrait = aspect < 0.85;
+  const isMobile = safeW < 768 || isPortrait;
 
   const rawFill = isMobile ? framing.mobileFillFraction : framing.fillFraction;
   const minClamp = isMobile ? MOBILE_MIN_FILL_FRACTION : DESKTOP_MIN_FILL_FRACTION;
   const targetFill = framing.fillClampOptOutReason
     ? Math.max(0.15, rawFill)
     : Math.max(minClamp, rawFill);
+  const stageWidth = isPortrait ? Math.max(200, safeW - 32) : safeW;
 
   const subjectYawY = options?.subjectYawY ?? 0;
   const shake = options?.shakeOffset ?? [0, 0, 0];
@@ -203,7 +205,7 @@ export function solveCameraFromFraming(
 
     const pBox = projectStack(_cam, safeW, safeH, subjectYawY);
     if (pBox.width > 1) {
-      dist = Math.max(1.8, dist * (pBox.width / (targetFill * safeW)));
+      dist = Math.max(1.8, dist * (pBox.width / (targetFill * stageWidth)));
     }
   }
 
@@ -241,9 +243,9 @@ export function solveCameraFromFraming(
   const centeredBox = projectStack(_cam, safeW, safeH, subjectYawY);
   const centeredCx = (centeredBox.left + centeredBox.right) * 0.5;
 
-  // Desired screen X center (mobile always centered)
+  // Desired screen X center (portrait centered over stage, desktop uses viewOffsetX)
   let desiredCx = safeW * (0.5 + (isMobile ? 0 : framing.viewOffsetX));
-  if (options?.screenCenterOverride && !isMobile) {
+  if (options?.screenCenterOverride) {
     desiredCx = options.screenCenterOverride[0];
   }
 
@@ -256,6 +258,18 @@ export function solveCameraFromFraming(
     desiredCx = safeW * 0.5;
   }
 
+  // Portrait stage/card vertical contract: use setViewOffset to fit subject cleanly inside top ~56svh stage
+  let viewOffsetY = 0;
+  if (isPortrait) {
+    const centeredCy = (centeredBox.top + centeredBox.bottom) * 0.5;
+    const defaultStageCy = safeH * 0.32;
+    const desiredCy = options?.screenCenterOverride?.[1] ?? defaultStageCy;
+    const maxUpShift = centeredBox.top - Math.round(safeH * 0.085);
+    const rawShiftUp = centeredCy - desiredCy;
+    const clampedShiftUp = Math.max(0, Math.min(rawShiftUp, Math.max(0, maxUpShift)));
+    viewOffsetY = Math.round(clampedShiftUp);
+  }
+
   // Truck camera + target along camera-right axis so centeredCx aligns with desiredCx with zero shear
   const pxOffset = desiredCx - centeredCx;
   const frustumW = 2 * dist * tanHalfFov * aspect;
@@ -265,6 +279,11 @@ export function solveCameraFromFraming(
   _target.addScaledVector(_right, worldTruckX);
   _cam.lookAt(_target);
   if (framing.roll !== 0) _cam.rotateZ(framing.roll);
+  if (isPortrait && viewOffsetY !== 0) {
+    _cam.setViewOffset(safeW, safeH, 0, viewOffsetY, safeW, safeH);
+  } else {
+    _cam.clearViewOffset();
+  }
   _cam.updateMatrixWorld();
   _cam.updateProjectionMatrix();
 
@@ -276,9 +295,9 @@ export function solveCameraFromFraming(
     fov: framing.fov,
     roll: framing.roll,
     distance: dist,
-    viewOffsetPx: [0, 0],
+    viewOffsetPx: [0, viewOffsetY],
     targetFillFraction: targetFill,
-    achievedFillFraction: finalBox.width / safeW,
+    achievedFillFraction: finalBox.width / stageWidth,
     projectedStack: finalBox,
   };
 }

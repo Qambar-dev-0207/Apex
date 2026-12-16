@@ -289,6 +289,14 @@
   -webkit-overflow-scrolling: touch;
 }
 
+@media (max-aspect-ratio: 85/100) {
+  [data-card-shot="0"] {
+    max-height: 30svh !important;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
 @media (min-width: 768px) {
   .shot-inner-frame {
     padding-top: 118px;

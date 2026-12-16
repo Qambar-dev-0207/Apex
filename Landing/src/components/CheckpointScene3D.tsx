@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
-import { updateLoadMilestone } from "../lib/loadCoordinator";
+import { getLoadState, updateLoadMilestone } from "../lib/loadCoordinator";
 import { getMotionMode, reportWebGLFailure, clearWebGLFailure, useMotionMode } from "../lib/motionMode";
 import { getPerfFlags, perfRuntime } from "../lib/perfFlags";
 import { inkVramTracker } from "../lib/inkPipeline";
@@ -341,10 +341,10 @@ function CheckpointStackWorld({
             const xDraw = lerpNum(-1.34, -1.34 + heroSheetRuntime.undoesWidth, uT);
             penRef.current.position.set(xDraw + jitterX, 0.25 + jitterY, -0.25);
           } else {
-            // Rest pen cleanly to the right of the sheet (outside sheet text/controls bounds)
+            // Rest pen cleanly to the right of the sheet (tucked closer in portrait so it stays inside top stage)
             const moveT = clamp01((localProgress - 0.55) / 0.45);
             penRef.current.position.set(
-              lerpNum(2.08, 1.38, moveT) + jitterX,
+              lerpNum(isPortrait ? 1.48 : 2.08, 1.38, moveT) + jitterX,
               lerpNum(0.26, 0.34, moveT) + jitterY,
               lerpNum(0.18, 0.08, moveT)
             );
@@ -352,35 +352,44 @@ function CheckpointStackWorld({
           penRef.current.visible = true;
         } else if (activeIndex === 1) {
           // Tuck pen cleanly out of Anatomy Beat callouts, then keep pen + "AI agent" tag well inside viewport
-          penRef.current.position.set(
-            localProgress < 0.36 ? -1.45 + jitterX : lerpNum(-0.75, 0.32, clamp01((localProgress - 0.36) / 0.55)) + jitterX,
-            0.52 + jitterY,
-            0.64
-          );
+          const lx =
+            localProgress < 0.36
+              ? -1.45 + jitterX
+              : lerpNum(-0.75, 0.32, clamp01((localProgress - 0.36) / 0.55)) + jitterX;
+          const lz = 0.64;
+          const wx = isPortrait ? -lz : lx;
+          const wz = isPortrait ? lx : lz;
+          penRef.current.position.set(wx, 0.52 + jitterY, wz);
           penRef.current.visible = localProgress >= 0.36;
         } else if (activeIndex === 2) {
-          penRef.current.position.set(1.38 + jitterX, 0.32 + jitterY, 0.58);
+          const lx = 1.38 + jitterX;
+          const lz = 0.58;
+          penRef.current.position.set(isPortrait ? -lz : lx, 0.32 + jitterY, isPortrait ? lx : lz);
           penRef.current.visible = true;
         } else if (activeIndex === 3) {
-          // Track pen nib directly onto FileTile src/calc.py lines ([0.42, 0, 0.68]) while Step 3 executes
+          // Track pen nib directly onto FileTile src/calc.py lines while Step 3 executes
           const writingU = clamp01((localProgress - 0.48) / 0.32);
           const isWriting = localProgress >= 0.46 && localProgress <= 0.84;
-          const penX = isWriting ? lerpNum(0.16, 0.6, writingU) : 1.32;
-          const penZ = isWriting ? (writingU < 0.5 ? 0.62 : 0.72) : 0.72;
+          const lx = (isWriting ? lerpNum(0.16, 0.6, writingU) : 1.32) + jitterX;
+          const lz = isWriting ? (writingU < 0.5 ? 0.62 : 0.72) : 0.72;
           const penY = isWriting ? 0.24 : 0.36;
-          penRef.current.position.set(penX + jitterX, penY + jitterY, penZ);
+          penRef.current.position.set(isPortrait ? -lz : lx, penY + jitterY, isPortrait ? lx : lz);
           penRef.current.visible = true;
         } else if (activeIndex === 4) {
           // Shot 05 failure: park pen right of src/calc.py so REJECTED & SyntaxError line 2 stay clear
-          penRef.current.position.set(0.92 + jitterX, 0.34 + jitterY, 0.88);
+          const lx = 0.92 + jitterX;
+          const lz = 0.88;
+          penRef.current.position.set(isPortrait ? -lz : lx, 0.34 + jitterY, isPortrait ? lx : lz);
           penRef.current.visible = true;
         } else if (activeIndex === 5 && shot06Enabled) {
           // Shot 06 restore: stay clipped during spool rewind, then draw final tick, lift off page & rest
           const liftT = clamp01((localProgress - 0.72) / 0.22);
+          const lx = lerpNum(0.76, 1.06, liftT) + jitterX * (1 - liftT);
+          const lz = lerpNum(0.32, 0.88, liftT);
           penRef.current.position.set(
-            lerpNum(0.76, 1.06, liftT) + jitterX * (1 - liftT),
+            isPortrait ? -lz : lx,
             lerpNum(0.36, 0.22, liftT) + Math.sin(liftT * Math.PI) * 0.28 + jitterY * (1 - liftT),
-            lerpNum(0.32, 0.88, liftT)
+            isPortrait ? lx : lz
           );
           penRef.current.rotation.set(
             lerpNum(0.25, Math.PI * 0.46, liftT),
@@ -749,7 +758,18 @@ function CheckpointStackWorld({
     });
 
     if (camera instanceof THREE.PerspectiveCamera) {
-      camera.clearViewOffset();
+      if (isPortrait && (solved.viewOffsetPx[0] !== 0 || solved.viewOffsetPx[1] !== 0)) {
+        camera.setViewOffset(
+          size.width,
+          size.height,
+          solved.viewOffsetPx[0],
+          solved.viewOffsetPx[1],
+          size.width,
+          size.height
+        );
+      } else {
+        camera.clearViewOffset();
+      }
       camera.fov = solved.fov;
       camera.position.set(solved.cameraPos[0], solved.cameraPos[1], solved.cameraPos[2]);
       camera.up.set(0, 1, 0);
@@ -842,6 +862,7 @@ function CheckpointStackWorld({
 
     if (
       isSyncedViewport &&
+      (isPortrait || getLoadState().introUnlocked) &&
       (debugMode || (window as unknown as { __APEX_RUN_OVERLAP_CHECK__?: boolean }).__APEX_RUN_OVERLAP_CHECK__)
     ) {
       const finalBox = projectBoxToScreen(scratchBox, camera, size.width, size.height, scratchVec);
@@ -850,9 +871,9 @@ function CheckpointStackWorld({
       let anyOverlap = false;
 
       cardEls.forEach((el) => {
-        if (el.closest("[aria-hidden='true']")) return;
+        if (el.closest("[aria-hidden='true']") || el.closest("[inert]")) return;
         const cs = getComputedStyle(el);
-        if (cs.opacity === "0" || cs.visibility === "hidden") return;
+        if (Number(cs.opacity) < 0.95 || cs.visibility === "hidden") return;
         const r = el.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= size.height) return;
         hitRects.push({
@@ -1022,7 +1043,7 @@ function CheckpointStackWorld({
         </group>
 
         {/* Shots 02-06 Unified Paper-Craft Diorama */}
-        <DioramaScene3D penPositionRef={penRef} />
+        <DioramaScene3D penPositionRef={penRef} isPortrait={isPortrait} />
 
         {/* Legacy RewindSheetScene retained cleanly off when DioramaScene3D owns Shot 06 */}
         <RewindSheetScene enabled={false} />

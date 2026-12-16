@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { EVIDENCE_ITEMS } from "../lib/evidence";
+import { useMotionMode } from "../lib/motionMode";
 import { createInkNotebookMaterial } from "../lib/inkShaderMaterial";
 import { bakeEvidenceSheetInk } from "../lib/inkSheetBakers";
 import { BakedSheetResult, inkVramTracker } from "../lib/inkPipeline";
@@ -44,6 +45,7 @@ declare global {
 }
 
 export default function EvidenceFanScene({ enabled }: { enabled: boolean }) {
+  const { isPortrait, calmMotion } = useMotionMode();
   const groupRef = useRef<THREE.Group>(null);
   const sheetRefs = useRef<(THREE.Group | null)[]>([]);
   const topMatRefs = useRef<THREE.ShaderMaterial[]>([]);
@@ -247,10 +249,6 @@ export default function EvidenceFanScene({ enabled }: { enabled: boolean }) {
       window.__APEX_EVIDENCE_METRICS__.vramMB = inkVramTracker.getTotalMB();
     }
 
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
     const dt = Math.min(delta, 0.05);
     const fanOpen =
       activeIndex === 6 ? clamp01(evidenceProg * 3.5) : 1 - clamp01(localProgress * 3.0);
@@ -273,7 +271,7 @@ export default function EvidenceFanScene({ enabled }: { enabled: boolean }) {
       const topMat = topMatRefs.current[idx];
       if (topMat) {
         const winStart = idx * 0.18;
-        const stainGrow = reducedMotion
+        const stainGrow = calmMotion
           ? 1.0
           : activeIndex > 6
           ? 1.0
@@ -282,7 +280,7 @@ export default function EvidenceFanScene({ enabled }: { enabled: boolean }) {
       }
 
       const isCurrent = idx === targetActiveIdx;
-      if (scrollStore.debugOverride !== null) {
+      if (scrollStore.debugOverride !== null || calmMotion) {
         elevSmoothRef.current[idx] = isCurrent ? 1 : 0;
       } else {
         elevSmoothRef.current[idx] = THREE.MathUtils.damp(
@@ -296,20 +294,20 @@ export default function EvidenceFanScene({ enabled }: { enabled: boolean }) {
 
       const offset = idx - 2;
       const baseX = offset * 0.08 * fanOpen;
-      const baseZ = offset * 0.38 * fanOpen;
+      const baseZ = offset * (isPortrait ? 0.25 : 0.38) * fanOpen;
       const baseY = idx * 0.022;
 
       card.position.set(
         lerpNum(baseX, offset * 0.03, e),
-        baseY + e * 0.56,
-        lerpNum(baseZ, 0.14, e)
+        baseY + e * (isPortrait ? 0.34 : 0.56),
+        lerpNum(baseZ, isPortrait ? 0.06 : 0.14, e)
       );
-      card.rotation.set(e * 0.34, -offset * 0.032 * fanOpen * (1 - e * 0.8), 0);
+      card.rotation.set(e * (isPortrait ? 0.28 : 0.34), -offset * 0.032 * fanOpen * (1 - e * 0.8), 0);
     });
   });
 
   return (
-    <group ref={groupRef} visible={false} data-shot07-fan="true">
+    <group ref={groupRef} visible={false} scale={isPortrait ? 0.86 : 1} data-shot07-fan="true">
       {EVIDENCE_ITEMS.map((item, idx) => (
         <group
           key={item.id}

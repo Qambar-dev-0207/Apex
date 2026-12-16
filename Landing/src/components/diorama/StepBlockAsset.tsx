@@ -27,6 +27,8 @@ export interface StepBlockAssetProps {
   violetCloud?: boolean;
   showSnapTag?: boolean;
   showModelBadge?: boolean;
+  /** When true, keeps block labels horizontal under 90-deg portrait lane rotation */
+  uprightPortrait?: boolean;
   /** 0..1 ink-burst progress on impact transitions (fail/verified/pinned) */
   vfxBurst?: number;
   position?: [number, number, number];
@@ -47,6 +49,7 @@ export function StepBlockAsset({
   violetCloud = false,
   showSnapTag = false,
   showModelBadge = true,
+  uprightPortrait = false,
   vfxBurst = 0.72,
   position = [0, 0, 0],
   rotation = [0, 0, 0],
@@ -195,7 +198,10 @@ export function StepBlockAsset({
           </group>
           {/* "local" tape label pinned on base plate front-left for grounded local blocks */}
           {!isCloud && (
-            <mesh position={[-0.3, 0.018, 0.45]} rotation={[-Math.PI / 2, 0, -0.04]}>
+            <mesh
+              position={uprightPortrait ? [0.45, 0.018, 0.28] : [-0.3, 0.018, 0.45]}
+              rotation={[-Math.PI / 2, 0, uprightPortrait ? Math.PI / 2 : -0.04]}
+            >
               <planeGeometry args={[0.38, 0.14]} />
               <meshBasicMaterial map={tapeTex} toneMapped={false} />
             </mesh>
@@ -220,6 +226,17 @@ export function StepBlockAsset({
       {/* Main Paper-Craft Step Block */}
       <group position={[0, tileCenterY, 0]} scale={[1, bodyScaleY, 1]}>
         <mesh geometry={bodyGeo} material={boxMaterials} />
+        {uprightPortrait && (
+          <mesh position={[0, 0.203, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 2]}>
+            <planeGeometry args={[0.68, 0.96]} />
+            <meshBasicMaterial
+              map={topTex}
+              transparent={isPlanned}
+              opacity={isPlanned ? 0.55 : 1.0}
+              toneMapped={false}
+            />
+          </mesh>
+        )}
         <lineSegments geometry={edgesGeo}>
           {isPlanned ? (
             <lineDashedMaterial color="#525760" dashSize={0.075} gapSize={0.05} />
@@ -306,8 +323,11 @@ export function StepBlockAsset({
                 depth={0.42}
                 color={violetCloud ? SEMANTIC_TOKENS.violet.ink : "#151B28"}
               />
-              {/* "cloud" tape badge on paper cloud face */}
-              <mesh position={[0, 0, 0.215]}>
+              {/* "cloud" tape badge on viewer-facing cloud face */}
+              <mesh
+                position={uprightPortrait ? [0.425, 0, 0] : [0, 0, 0.215]}
+                rotation={[0, uprightPortrait ? Math.PI / 2 : 0, 0]}
+              >
                 <planeGeometry args={[0.42, 0.15]} />
                 <meshBasicMaterial map={tapeTex} toneMapped={false} />
               </mesh>
@@ -315,9 +335,12 @@ export function StepBlockAsset({
           </group>
         )}
 
-        {/* Manila Luggage Snapshot Tag tied to front-right corner */}
+        {/* Manila Luggage Snapshot Tag tied to viewer-side corner */}
         {showSnapTag && snapTex && (
-          <group position={[0.56, -0.06, 0.34]} rotation={[0.1, -0.35, 0.08]}>
+          <group
+            position={[0.56, -0.06, 0.34]}
+            rotation={uprightPortrait ? [0.06, Math.PI / 2, 0] : [0.1, -0.35, 0.08]}
+          >
             <mesh>
               <boxGeometry args={[0.36, 0.018, 0.18]} />
               <meshBasicMaterial color="#EAE3D2" toneMapped={false} />

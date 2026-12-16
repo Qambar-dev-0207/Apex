@@ -13,6 +13,7 @@ export interface HarnessRigAssetProps {
   drawerPos: [number, number, number];
   /** Live pen collar world position (relative to desk origin) */
   penPositionRef: React.RefObject<THREE.Group | null>;
+  isPortrait?: boolean;
 }
 
 const TETHER_SEGMENTS = 10; // <= 12 control points, pure function of progress, zero allocations
@@ -30,6 +31,7 @@ export function HarnessRigAsset({
   rigState,
   drawerPos,
   penPositionRef,
+  isPortrait = false,
 }: HarnessRigAssetProps) {
   const apexPlateTex = useMemo(() => buildCobaltHarnessTagTexture("APEX", "plate"), []);
   const harnessTagTex = useMemo(() => buildCobaltHarnessTagTexture("harness", "tag"), []);
@@ -45,6 +47,8 @@ export function HarnessRigAsset({
   }, [verbTextures]);
 
   const tetherMeshRef = useRef<THREE.Mesh>(null);
+  const rigGroupRef = useRef<THREE.Group>(null);
+  const scratchPenLocal = useMemo(() => new THREE.Vector3(), []);
 
   // Preallocated 10-segment triangle-strip ribbon for the cobalt safety tether (guaranteed crisp thickness on ANGLE)
   const tetherGeo = useMemo(() => {
@@ -80,9 +84,20 @@ export function HarnessRigAsset({
     const attr = mesh.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
     if (!attr) return;
     const penGrp = penPositionRef.current;
-    const px = penGrp ? penGrp.position.x - 0.02 : 0.45;
-    const py = penGrp ? Math.max(0.18, penGrp.position.y + 0.04) : 0.28;
-    const pz = penGrp ? penGrp.position.z : 0.65;
+    let px = 0.45;
+    let py = 0.28;
+    let pz = 0.65;
+    if (penGrp && rigGroupRef.current) {
+      penGrp.getWorldPosition(scratchPenLocal);
+      rigGroupRef.current.worldToLocal(scratchPenLocal);
+      px = scratchPenLocal.x - 0.02;
+      py = Math.max(0.18, scratchPenLocal.y + 0.04);
+      pz = scratchPenLocal.z;
+    } else if (penGrp) {
+      px = penGrp.position.x - 0.02;
+      py = Math.max(0.18, penGrp.position.y + 0.04);
+      pz = penGrp.position.z;
+    }
 
     // Retract target back toward drawer spool during Shot 06 spoolWind
     const wind = rigState.spoolWind;
@@ -125,16 +140,19 @@ export function HarnessRigAsset({
   const railSpanX = 3.06 * Math.max(0.08, a);
 
   return (
-    <group name="apex-cobalt-harness-rig">
+    <group ref={rigGroupRef} name="apex-cobalt-harness-rig">
       {/* 1. Parallel Cobalt Rig Rails enclosing HARNESS LANE */}
       <group position={[0, 0.025, 0.36]}>
         <mesh>
           <boxGeometry args={[railSpanX, 0.026, 0.045]} />
           <meshBasicMaterial color={SEMANTIC_TOKENS.cobalt.ink} toneMapped={false} />
         </mesh>
-        {/* "APEX" Cobalt Rig Nameplate mounted squarely on front rail */}
+        {/* "APEX" Cobalt Rig Nameplate mounted cleanly toward viewer */}
         {a > 0.65 && (
-          <group position={[-0.78, 0.06, 0.03]} rotation={[-0.35, 0, 0]}>
+          <group
+            position={[-0.78, 0.06, 0.03]}
+            rotation={[isPortrait ? 0 : -0.35, isPortrait ? Math.PI / 2 : 0, 0]}
+          >
             <mesh>
               <boxGeometry args={[0.38, 0.12, 0.018]} />
               <meshBasicMaterial color={SEMANTIC_TOKENS.cobalt.ink} toneMapped={false} />
@@ -182,9 +200,12 @@ export function HarnessRigAsset({
         </mesh>
       )}
 
-      {/* 4. Shot 02 Definition Labels: "harness" on Rig + 4 Cobalt Verbs (plan/snapshot/verify/restore) */}
+      {/* 4. Shot 02 Definition Labels: "harness" on Rig + 4 Cobalt Verbs (counter-rotated horizontal in portrait) */}
       {rigState.showHarnessTag && (
-        <group position={[-0.08, 0.74, 0.42]} rotation={[-0.42, 0.0, 0]}>
+        <group
+          position={[-0.08, 0.74, 0.42]}
+          rotation={[isPortrait ? 0 : -0.42, isPortrait ? Math.PI / 2 : 0, 0]}
+        >
           <mesh>
             <boxGeometry args={[0.42, 0.14, 0.016]} />
             <meshBasicMaterial color={SEMANTIC_TOKENS.cobalt.wash} toneMapped={false} />
@@ -198,11 +219,11 @@ export function HarnessRigAsset({
       )}
 
       {rigState.showWrapVerbs && (
-        <group position={[0.14, 0.16, 0.96]}>
+        <group position={[0.14, 0.16, 0.96]} rotation={[0, isPortrait ? Math.PI / 2 : 0, 0]}>
           {HARNESS_VERBS.map((verb, i) => (
             <group
               key={verb}
-              position={[VERB_X_SLOTS[i], 0.04, 0]}
+              position={[isPortrait ? 0 : VERB_X_SLOTS[i], 0.04, isPortrait ? VERB_X_SLOTS[i] * 0.68 : 0]}
               rotation={[-0.68, 0, 0]}
             >
               <mesh position={[0, 0, 0.008]}>
