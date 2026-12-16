@@ -122,6 +122,7 @@ Every label rendered in Shots 02–06 is pre-registered below and traces directl
 | **Tracked File Tile** | `src/calc.py`, `def add(a, b):`, `    return a + b`, `SyntaxError line 2` | 1–2 | `tests/test_harness_self_verification.py:22` + `Landing/src/lib/rewind.ts` (`REVERT_LINES`) |
 | **Verify Gate & Rewind Arc** | `REJECTED`, `shutil.copy2()`, `RESTORED` | 1–2 | `src/core/harness.py:1588,1710`, `Landing/src/lib/rewind.ts` |
 | **External Side-Effect Slip** | `external API call`, `NOT SNAPSHOTTED` | 2 | `Landing/src/lib/rewind.ts:34-35` |
+| **Agent & Cobalt Harness Rig** (`harness-story`) | `AI agent`, `harness`, `APEX`, `plan`, `snapshot`, `verify`, `restore` | 6 | `README.md`, `docs/HARNESS.md`, `src/core/harness.py` (`AgentHarness`) |
 | **Optional (awaiting approval)** | `reflex` | +1 (if Reflex Bridge approved) | `src/core/reflex.py` (`Reflex`) |
 
 **Per-Frame Visibility Guarantee**: Across every camera position `p ∈ [0.104, 0.750]`, fade/cull schedules ensure **at most 6 text labels** are simultaneously active/legible in the viewport (`Anatomy: 4 → Plan: 5 steps + "disk untouched" → Snapshot: "SNAPSHOT" + "backups/harness_ts/" + active "SNAP 0N" → Run: active station + "local"/"cloud" + "src/calc.py" → Failure: "VERIFY" + "REJECTED" + "src/calc.py" + "SyntaxError line 2" → Rewind: "RESTORE" + "shutil.copy2()" + "backups/harness_ts/" + "NOT SNAPSHOTTED"`).

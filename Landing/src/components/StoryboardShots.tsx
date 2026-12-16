@@ -166,9 +166,14 @@ export default function StoryboardShots({
         {heroSlot}
       </ShotFrame>
 
-      {/* SHOT 02: PLAN (120vh) */}
+      {/* SHOT 02: PLAN + HARNESS WRAP BEAT (120vh) */}
       <ShotFrame shot={SHOTS[1]} isStatic={isStatic}>
         <div data-card data-card-shot="1" className="w-full max-w-[440px] paper-veil p-4 sm:p-5 space-y-2.5">
+          {SHOTS[1].kicker && (
+            <p className="font-mono-label text-[11px] font-semibold tracking-[0.06em] uppercase text-[#1E3FD8]">
+              {SHOTS[1].kicker}
+            </p>
+          )}
           <div className="shot-mask-line">
             <h2 className="font-display text-[clamp(28px,3.6vw,48px)] text-[#111111]">
               {SHOTS[1].headline}
@@ -178,6 +183,20 @@ export default function StoryboardShots({
             <p className="font-prose text-[13px] text-[#33373E]">
               <SemanticCopy text={SHOTS[1].subline} />
             </p>
+          </div>
+          {/* One-time pen-drawn swatch key: ink = agent's work, cobalt = APEX harness */}
+          <div
+            data-harness-key="true"
+            className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-[rgba(20,17,15,0.14)] font-mono-label text-[11px] text-[#14110F]"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="inline-block w-3.5 h-2.5 bg-[#14110F] rounded-[1px]" />
+              <span>ink = the agent&apos;s work</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="inline-block w-3.5 h-2.5 bg-[#1E3FD8] rounded-[1px]" />
+              <span>cobalt = the APEX harness</span>
+            </span>
           </div>
         </div>
       </ShotFrame>

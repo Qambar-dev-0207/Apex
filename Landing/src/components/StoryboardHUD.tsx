@@ -270,7 +270,7 @@ export default function StoryboardHUD({
             <span>APEX</span>
             <span className="hidden sm:inline-flex items-center gap-1.5 font-mono-label text-[13px] font-medium uppercase tabular-slashed text-[rgba(17,17,17,0.72)]">
               <span aria-hidden="true" className="inline-block w-1.5 h-1.5 rounded-full bg-[#1E3FD8]" />
-              / REEL 01
+              / AGENT HARNESS
             </span>
           </button>
 

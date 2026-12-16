@@ -6,7 +6,6 @@ import {
   FILE_TILE_DATA,
   GATE_DATA,
   LANE_STATIONS,
-  STEP_BLOCKS,
 } from "../lib/dioramaWorld";
 
 interface StaticShotArtworkProps {
@@ -41,42 +40,72 @@ export default function StaticShotArtwork({ shotIndex }: StaticShotArtworkProps)
 
         {shotIndex === 0 && (
           <>
-            <rect x="64" y="28" width="292" height="122" fill="#F4F1EA" stroke="#111111" strokeWidth="1.5" />
-            <rect x="80" y="42" width="260" height="94" stroke="#111111" strokeWidth="1" strokeDasharray="180 60" />
-            <path d="M298 22 L262 84 L254 88 L258 80 L294 18 Z" fill="#111111" />
-            <circle cx="256" cy="86" r="3" fill="#B91C2E" />
+            <rect x="44" y="26" width="232" height="126" fill="#F4F1EA" stroke="#14110F" strokeWidth="1.5" />
+            <text x="60" y="48" fill="#1E3FD8" fontSize="8" fontFamily="monospace" fontWeight="700">
+              A local-first harness for AI agents.
+            </text>
+            <line x1="60" y1="52" x2="246" y2="52" stroke="#1E3FD8" strokeWidth="1.4" />
+            <text x="60" y="76" fill="#14110F" fontSize="14" fontFamily="serif">
+              Checks its work.
+            </text>
+            <text x="60" y="96" fill="#B91C2E" fontSize="14" fontFamily="serif" fontStyle="italic">
+              Undoes
+            </text>
+            <text x="108" y="96" fill="#14110F" fontSize="14" fontFamily="serif">
+              its mistakes.
+            </text>
+            {/* Unsupervised pen writing freely + "AI agent" callout */}
+            <path d="M332 48 L296 106 L288 110 L292 102 L328 44 Z" fill="#14110F" />
+            <circle cx="290" cy="108" r="2.8" fill="#B91C2E" />
+            <line x1="322" y1="56" x2="342" y2="38" stroke="#14110F" strokeWidth="1.2" />
+            <rect x="336" y="20" width="66" height="20" fill="#F4F1EA" stroke="#14110F" strokeWidth="1.2" />
+            <text x="369" y="33" textAnchor="middle" fill="#14110F" fontSize="8" fontFamily="monospace" fontWeight="700">
+              AI agent
+            </text>
           </>
         )}
 
-        {/* SHOT 02: PLAN (Tracing sheet floating above pristine src/calc.py + 5 dashed blocks) */}
+        {/* SHOT 02: PLAN + COBALT HARNESS WRAP (pen tethered inside cobalt rig with 4 verbs) */}
         {shotIndex === 1 && (
           <>
-            {/* Tracing paper sheet (PLAN layer) */}
-            <rect x="18" y="14" width="384" height="96" fill="#FAF7EE" stroke="#525760" strokeWidth="1.2" strokeDasharray="4 4" />
-            <line x1="56" y1="54" x2="364" y2="54" stroke="#525760" strokeWidth="1.2" />
-            {STEP_BLOCKS.map((b, idx) => {
-              const cx = 56 + idx * 77;
+            {/* Cobalt Rig Rails + Spool Anchor */}
+            <rect x="18" y="20" width="384" height="106" fill="#DCE0EE" fillOpacity="0.45" stroke="#1E3FD8" strokeWidth="1.8" />
+            <rect x="24" y="13" width="54" height="14" fill="#1E3FD8" />
+            <text x="51" y="23" textAnchor="middle" fill="#F4F1EA" fontSize="8" fontFamily="monospace" fontWeight="700">
+              APEX
+            </text>
+            <rect x="328" y="13" width="64" height="14" fill="#DCE0EE" stroke="#1E3FD8" strokeWidth="1.2" />
+            <text x="360" y="23" textAnchor="middle" fill="#1E3FD8" fontSize="8" fontFamily="monospace" fontWeight="700">
+              harness
+            </text>
+            {/* Cobalt Tether from Spool to AI Agent Pen */}
+            <circle cx="48" cy="72" r="8" fill="#DCE0EE" stroke="#1E3FD8" strokeWidth="1.5" />
+            <path d="M56 72 Q 160 96, 268 72" stroke="#1E3FD8" strokeWidth="2" fill="none" />
+            {/* AI agent Pen inside rig */}
+            <path d="M294 38 L266 78 L272 82 L300 42 Z" fill="#14110F" />
+            <rect x="216" y="36" width="60" height="16" fill="#F4F1EA" stroke="#14110F" strokeWidth="1.1" />
+            <text x="246" y="47" textAnchor="middle" fill="#14110F" fontSize="7.5" fontFamily="monospace" fontWeight="700">
+              AI agent
+            </text>
+            {/* 4 Cobalt Harness Verbs */}
+            {["plan", "snapshot", "verify", "restore"].map((verb, i) => {
+              const vx = 28 + i * 94;
               return (
-                <g key={b.id}>
-                  <rect x={cx - 32} y="34" width="64" height="38" fill="#EAE5DA" stroke="#525760" strokeWidth="1.3" strokeDasharray="4 2" />
-                  <circle cx={cx + 23} cy="42" r="3" fill="#111111" />
-                  <text x={cx} y="57" textAnchor="middle" fill="#111111" fontSize="7.5" fontFamily="monospace" fontWeight="700">
-                    {b.label}
+                <g key={verb}>
+                  <rect x={vx} y="100" width="84" height="18" fill="#DCE0EE" stroke="#1E3FD8" strokeWidth="1.2" />
+                  <text x={vx + 42} y="112" textAnchor="middle" fill="#1E3FD8" fontSize="8" fontFamily="monospace" fontWeight="700">
+                    {verb}
                   </text>
                 </g>
               );
             })}
-            <rect x="150" y="84" width="120" height="18" fill="#F4F1EA" stroke="#111111" strokeWidth="1.1" />
-            <text x="210" y="96" textAnchor="middle" fill="#111111" fontSize="8" fontFamily="monospace" fontWeight="700">
-              disk untouched
+            {/* Pristine src/calc.py below */}
+            <rect x="128" y="136" width="164" height="32" fill="#F4F1EA" stroke="#14110F" strokeWidth="1.3" />
+            <text x="138" y="150" fill="#14110F" fontSize="8" fontFamily="monospace" fontWeight="700">
+              {FILE_TILE_DATA.filename}: {FILE_TILE_DATA.lines[0]}
             </text>
-            {/* Pristine DISK src/calc.py below */}
-            <rect x="130" y="122" width="160" height="44" fill="#F4F1EA" stroke="#111111" strokeWidth="1.3" />
-            <text x="140" y="136" fill="#111111" fontSize="8" fontFamily="monospace" fontWeight="700">
-              {FILE_TILE_DATA.filename}
-            </text>
-            <text x="140" y="152" fill="#525760" fontSize="7.5" fontFamily="monospace">
-              {FILE_TILE_DATA.lines[0]}
+            <text x="138" y="162" fill="#525760" fontSize="7.5" fontFamily="monospace">
+              {FILE_TILE_DATA.lines[1]}
             </text>
           </>
         )}
