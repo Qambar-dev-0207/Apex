@@ -9,6 +9,7 @@ import { getPerfFlags, perfRuntime } from "../lib/perfFlags";
 import { inkVramTracker } from "../lib/inkPipeline";
 import { getEffectiveProgress, scrollStore } from "../lib/scrollStore";
 import { getStageRect } from "../lib/stageStore";
+import { SEMANTIC_TOKENS } from "../lib/tokens";
 
 function scrollStoreDebugActive(): boolean {
   return scrollStore.debugOverride !== null;
@@ -210,6 +211,9 @@ function CheckpointStackWorld({
   const tether2Ref = useRef<THREE.Mesh>(null);
   const penRef = useRef<THREE.Group>(null);
   const penBandMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const penNibRef = useRef<THREE.Mesh>(null);
+  const penChiselRef = useRef<THREE.Mesh>(null);
+  const penChiselMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const fpsAccumRef = useRef({ frames: 0, time: 0, lastFps: 60 });
   const cpuRingRef = useRef(new Float32Array(64));
   const cpuRingIdxRef = useRef(0);
@@ -259,10 +263,29 @@ function CheckpointStackWorld({
       ? Math.floor(p * 240) / 8
       : Math.floor(state.clock.elapsedTime * 8) / 8;
 
+    const useChiselTip = activeIndex === 2 || activeIndex === 6;
+    if (penNibRef.current && penChiselRef.current) {
+      penNibRef.current.visible = !useChiselTip;
+      penChiselRef.current.visible = useChiselTip;
+    }
+
     if (penBandMatRef.current) {
-      const useRedPen =
-        activeIndex === 4 || (activeIndex === 5 && localProgress < 0.7);
-      penBandMatRef.current.color.set(useRedPen ? "#B91C2E" : "#151B28");
+      const bandColor =
+        activeIndex === 4 || (activeIndex === 5 && localProgress < 0.7)
+          ? SEMANTIC_TOKENS.red.ink
+          : activeIndex === 5 && localProgress >= 0.7
+            ? SEMANTIC_TOKENS.green.ink
+            : activeIndex === 2 || activeIndex === 6
+              ? SEMANTIC_TOKENS.amber.highlighter
+              : activeIndex === 1
+                ? SEMANTIC_TOKENS.cobalt.ink
+                : activeIndex === 3
+                  ? SEMANTIC_TOKENS.green.ink
+                  : SEMANTIC_TOKENS.ink.primary;
+      penBandMatRef.current.color.set(bandColor);
+    }
+    if (penChiselMatRef.current) {
+      penChiselMatRef.current.color.set(SEMANTIC_TOKENS.amber.highlighter);
     }
 
     if (activeOutlineRef.current) {
@@ -1022,19 +1045,28 @@ function CheckpointStackWorld({
           </group>
         ))}
 
-        {/* Minimal Technical Fountain Pen */}
+        {/* Minimal Technical Pen + Swappable Chisel Highlighter Tip */}
         <group ref={penRef} position={[1.25, 0.4, 0.65]} rotation={[0.25, 0.1, -0.52]}>
           <mesh position={[0, 0.55, 0]}>
             <cylinderGeometry args={[0.04, 0.052, 1.0, 10]} />
-            <meshBasicMaterial color="#111111" />
+            <meshBasicMaterial color={SEMANTIC_TOKENS.ink.primary} />
           </mesh>
           <mesh position={[0, -0.02, 0]}>
             <cylinderGeometry args={[0.048, 0.042, 0.12, 10]} />
-            <meshBasicMaterial ref={penBandMatRef} color="#151B28" />
+            <meshBasicMaterial ref={penBandMatRef} color={SEMANTIC_TOKENS.ink.primary} />
           </mesh>
-          <mesh position={[0, -0.17, 0]} rotation={[Math.PI, 0, 0]}>
+          <mesh ref={penNibRef} position={[0, -0.17, 0]} rotation={[Math.PI, 0, 0]}>
             <coneGeometry args={[0.042, 0.2, 8]} />
             <meshBasicMaterial color="#33373E" />
+          </mesh>
+          <mesh
+            ref={penChiselRef}
+            visible={false}
+            position={[0, -0.15, 0]}
+            rotation={[0, 0, -0.26]}
+          >
+            <boxGeometry args={[0.088, 0.14, 0.036]} />
+            <meshBasicMaterial ref={penChiselMatRef} color={SEMANTIC_TOKENS.amber.highlighter} />
           </mesh>
         </group>
       </group>

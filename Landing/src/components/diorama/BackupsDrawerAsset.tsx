@@ -8,6 +8,7 @@ import {
 } from "../../lib/dioramaMaterials";
 import { DRAWER_DATA } from "../../lib/dioramaWorld";
 import { getPerfFlags } from "../../lib/perfFlags";
+import { SEMANTIC_TOKENS } from "../../lib/tokens";
 import { PaperBoxEdges } from "./PaperPrimitives";
 import { CopyArcTrailVfx, PaperDustVfx } from "./DioramaVfx";
 
@@ -64,13 +65,13 @@ export function BackupsDrawerAsset({
         </mesh>
       )}
 
-      {/* Outer Cardboard Slotted Box */}
+      {/* Outer Cobalt-Trimmed APEX Archival Box */}
       <group position={[0, 0.26, 0]}>
         <mesh>
           <boxGeometry args={[1.52, 0.52, 1.08]} />
-          <meshBasicMaterial color="#D8CEB6" toneMapped={false} />
+          <meshBasicMaterial color={SEMANTIC_TOKENS.cobalt.wash} toneMapped={false} />
         </mesh>
-        <PaperBoxEdges width={1.52} height={0.52} depth={1.08} color="#151B28" />
+        <PaperBoxEdges width={1.52} height={0.52} depth={1.08} color={SEMANTIC_TOKENS.cobalt.ink} />
       </group>
 
       {/* Open Top Inner Cavity Liner */}
@@ -94,14 +95,25 @@ export function BackupsDrawerAsset({
           <group key={tab} position={[0, 0.44 + (isTarget ? 0.05 : 0), zPos]}>
             <mesh>
               <boxGeometry args={[1.34, 0.28, 0.04]} />
-              <meshBasicMaterial color={isTarget ? "#F4F1EA" : "#E5DEC9"} toneMapped={false} />
+              <meshBasicMaterial
+                color={isTarget ? SEMANTIC_TOKENS.amber.wash : "#E5DEC9"}
+                toneMapped={false}
+              />
             </mesh>
-            <PaperBoxEdges width={1.34} height={0.28} depth={0.04} color="#151B28" />
+            <PaperBoxEdges
+              width={1.34}
+              height={0.28}
+              depth={0.04}
+              color={isTarget ? SEMANTIC_TOKENS.amber.textSafe : SEMANTIC_TOKENS.cobalt.ink}
+            />
 
             {/* Right-edge stair-stepped index tab so all 01..04 tabs remain visible */}
             <mesh position={[0.74, tabStepY, 0]}>
               <boxGeometry args={[0.26, 0.16, 0.03]} />
-              <meshBasicMaterial color={isTarget ? "#151B28" : "#EAE3D2"} toneMapped={false} />
+              <meshBasicMaterial
+                color={isTarget ? SEMANTIC_TOKENS.amber.highlighter : "#EAE3D2"}
+                toneMapped={false}
+              />
             </mesh>
             <mesh position={[0.74, tabStepY, 0.02]}>
               <planeGeometry args={[0.24, 0.15]} />
@@ -137,14 +149,14 @@ export function BackupsDrawerAsset({
             <planeGeometry args={[0.92, 0.35]} />
             <meshBasicMaterial map={snapshotTex} toneMapped={false} />
           </mesh>
-          <PaperBoxEdges width={0.96} height={0.38} depth={0.025} color="#151B28" />
+          <PaperBoxEdges width={0.96} height={0.38} depth={0.025} color={SEMANTIC_TOKENS.cobalt.ink} />
         </group>
       )}
 
-      {/* Dashed ink trajectory + paper flecks for shutil.copy2() extraction */}
+      {/* Dashed amber-ink trajectory + paper flecks for shutil.copy2() extraction */}
       {ext > 0.02 && (
         <>
-          <CopyArcTrailVfx progress={ext} />
+          <CopyArcTrailVfx progress={ext} color={SEMANTIC_TOKENS.cobalt.ink} />
           <PaperDustVfx active spreadX={0.5} height={0.6} position={[arcX * 0.4, 0.45, 0.18]} />
         </>
       )}

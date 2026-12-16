@@ -6,7 +6,8 @@
     "dev": "next dev",
     "test:camera": "node tests/camera-framing.mjs",
     "test:diorama": "node tests/diorama-sources.mjs",
-    "build": "npm run test:camera && npm run test:diorama && next build --webpack",
+    "test:colors": "node tests/color-system.mjs",
+    "build": "npm run test:camera && npm run test:diorama && npm run test:colors && next build --webpack",
     "start": "next start",
     "lint": "eslint"
   },

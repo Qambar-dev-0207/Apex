@@ -40,6 +40,54 @@ const TERMINAL_TABS = [
   },
 ] as const;
 
+const SEMANTIC_PATTERN =
+  /(\bAgentHarness\._verify\(\)|\bAgentHarness\.done\(\)|\bshutil\.copy2\(\)|\bSyntaxError\b|\bVERIFY FAIL\b|\bREJECTED\b|\bRESTORED\b|\bSNAP 03\b|\bsnapshots\b|\bsnapshot\b|backups\/harness_ts\/|\bverify\b|\bverifies\b|\brestores\b|\bRESTORING\b)/;
+
+function SemanticCopy({ text }: { text: string }) {
+  const parts = text.split(SEMANTIC_PATTERN);
+  return (
+    <>
+      {parts.map((part, idx) => {
+        if (!part) return null;
+        if (
+          part === "AgentHarness._verify()" ||
+          part === "AgentHarness.done()" ||
+          part === "shutil.copy2()" ||
+          part === "backups/harness_ts/"
+        ) {
+          return (
+            <span key={idx} className="hl-cobalt">
+              {part}
+            </span>
+          );
+        }
+        if (part === "SNAP 03" || part === "snapshot" || part === "snapshots") {
+          return (
+            <span key={idx} className="hl-amber">
+              {part}
+            </span>
+          );
+        }
+        if (part === "RESTORED" || part === "restores" || part === "verify" || part === "verifies") {
+          return (
+            <span key={idx} className="hl-green">
+              {part}
+            </span>
+          );
+        }
+        if (part === "SyntaxError" || part === "VERIFY FAIL" || part === "REJECTED") {
+          return (
+            <span key={idx} className="hl-red">
+              {part}
+            </span>
+          );
+        }
+        return <span key={idx}>{part}</span>;
+      })}
+    </>
+  );
+}
+
 const emptySubscribe = () => () => {};
 
 export default function StoryboardShots({
@@ -127,7 +175,9 @@ export default function StoryboardShots({
             </h2>
           </div>
           <div className="shot-mask-line shot-mask-delay-1">
-            <p className="font-prose text-[13px] text-[#33373E]">{SHOTS[1].subline}</p>
+            <p className="font-prose text-[13px] text-[#33373E]">
+              <SemanticCopy text={SHOTS[1].subline} />
+            </p>
           </div>
         </div>
       </ShotFrame>
@@ -137,7 +187,7 @@ export default function StoryboardShots({
         <div data-card data-card-shot="2" className="w-full max-w-[440px] paper-veil p-4 sm:p-5 space-y-2.5">
           <span
             ref={checkpointCounterRef}
-            className="inline-block font-mono-label text-[11px] uppercase px-2 py-0.5 border border-[#111111] text-[#111111]"
+            className="inline-block font-mono-label text-[11px] uppercase px-2 py-0.5 border border-[#8A5A00] bg-[#F5EAD0] text-[#14110F] font-semibold"
           >
             CHECKPOINT 01 / 04
           </span>
@@ -147,7 +197,9 @@ export default function StoryboardShots({
             </h2>
           </div>
           <div className="shot-mask-line shot-mask-delay-1">
-            <p className="font-prose text-[13px] text-[#33373E]">{SHOTS[2].subline}</p>
+            <p className="font-prose text-[13px] text-[#33373E]">
+              <SemanticCopy text={SHOTS[2].subline} />
+            </p>
           </div>
         </div>
       </ShotFrame>
@@ -156,10 +208,10 @@ export default function StoryboardShots({
       <ShotFrame shot={SHOTS[3]} isStatic={isStatic}>
         <div data-card data-card-shot="3" className="w-full max-w-[460px] paper-veil p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center gap-2 font-mono-label text-[11px] uppercase">
-            <span className="border border-[#111111] px-2 py-0.5 text-[#111111]">
+            <span className="border border-[#1E3FD8] bg-[#DCE0EE] px-2 py-0.5 text-[#1B38C2] font-semibold">
               LOCAL — ON DESK
             </span>
-            <span className="border border-dashed border-[#525760] px-2 py-0.5 text-[#525760]">
+            <span className="border border-dashed border-[#6E4BD8] bg-[#E6E2F0] px-2 py-0.5 text-[#5636B8] font-semibold">
               CLOUD — TETHERED
             </span>
           </div>
@@ -169,7 +221,9 @@ export default function StoryboardShots({
             </h2>
           </div>
           <div className="shot-mask-line shot-mask-delay-1">
-            <p className="font-prose text-[13px] text-[#33373E]">{SHOTS[3].subline}</p>
+            <p className="font-prose text-[13px] text-[#33373E]">
+              <SemanticCopy text={SHOTS[3].subline} />
+            </p>
           </div>
         </div>
       </ShotFrame>
@@ -183,7 +237,9 @@ export default function StoryboardShots({
             </h2>
           </div>
           <div className="shot-mask-line shot-mask-delay-1">
-            <p className="font-prose text-[13px] text-[#111111]">{SHOTS[4].subline}</p>
+            <p className="font-prose text-[13px] text-[#111111]">
+              <SemanticCopy text={SHOTS[4].subline} />
+            </p>
           </div>
         </div>
       </ShotFrame>
@@ -194,7 +250,9 @@ export default function StoryboardShots({
           <h2 className="font-display text-[clamp(28px,3.6vw,50px)] text-[#111111]">
             {SHOTS[5].headline}
           </h2>
-          <p className="font-prose text-[13px] text-[#33373E]">{SHOTS[5].subline}</p>
+          <p className="font-prose text-[13px] text-[#33373E]">
+            <SemanticCopy text={SHOTS[5].subline} />
+          </p>
 
           <div
             ref={revertContainerRef}
@@ -205,7 +263,15 @@ export default function StoryboardShots({
                 key={line}
                 data-revert-idx={i}
                 data-state={i === 0 ? "active" : "pending"}
-                className="px-2.5 py-1.5 transition-colors data-[state=active]:bg-[#111111] data-[state=active]:text-[#F4F1EA] data-[state=passed]:text-[#33373E] data-[state=pending]:text-[#525760]"
+                className={`px-2.5 py-1.5 transition-colors border-l-[3px] ${
+                  i === 0
+                    ? "border-l-[#B91C2E] data-[state=active]:bg-[#B91C2E] data-[state=active]:text-[#F4F1EA]"
+                    : i === 1
+                      ? "border-l-[#B91C2E] data-[state=active]:bg-[#14110F] data-[state=active]:text-[#F4F1EA]"
+                      : i === 2
+                        ? "border-l-[#8A5A00] data-[state=active]:bg-[#1E3FD8] data-[state=active]:text-[#F4F1EA]"
+                        : "border-l-[#13663F] data-[state=active]:bg-[#13663F] data-[state=active]:text-[#F4F1EA]"
+                } data-[state=passed]:text-[#33373E] data-[state=pending]:text-[#525760]`}
               >
                 {line}
               </div>
@@ -213,7 +279,7 @@ export default function StoryboardShots({
           </div>
 
           <p className="font-mono-label text-[10.5px] text-[#525760]">
-            {REWIND_SCOPE_LINE}
+            <SemanticCopy text={REWIND_SCOPE_LINE} />
           </p>
         </div>
       </ShotFrame>
@@ -229,7 +295,7 @@ export default function StoryboardShots({
               href={`${REPO_URL}${EVIDENCE_META.sourceDocPath}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 min-h-[36px] font-mono-label text-[11px] underline underline-offset-4 text-[#111111] hover:text-[#B91C2E]"
+              className="inline-flex items-center gap-1 min-h-[36px] font-mono-label text-[11px] underline underline-offset-4 decoration-[#1E3FD8] text-[#111111] hover:text-[#1E3FD8]"
             >
               <span>{EVIDENCE_META.sourceDocLabel}</span>
               <ExternalLink size={12} aria-hidden="true" />
@@ -339,7 +405,7 @@ export default function StoryboardShots({
               href={REPO_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="underline underline-offset-4 hover:text-[#B91C2E]"
+              className="underline underline-offset-4 decoration-[#1E3FD8] hover:text-[#1E3FD8]"
             >
               GitHub Repository
             </a>
@@ -347,7 +413,7 @@ export default function StoryboardShots({
               href={`${REPO_URL}/blob/main/README.md`}
               target="_blank"
               rel="noopener noreferrer"
-              className="underline underline-offset-4 hover:text-[#B91C2E]"
+              className="underline underline-offset-4 decoration-[#1E3FD8] hover:text-[#1E3FD8]"
             >
               README.md
             </a>
@@ -355,7 +421,7 @@ export default function StoryboardShots({
               href={`${REPO_URL}/blob/main/ARCHITECTURE.md`}
               target="_blank"
               rel="noopener noreferrer"
-              className="underline underline-offset-4 hover:text-[#B91C2E]"
+              className="underline underline-offset-4 decoration-[#1E3FD8] hover:text-[#1E3FD8]"
             >
               ARCHITECTURE.md
             </a>

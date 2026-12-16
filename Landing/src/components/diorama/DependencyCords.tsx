@@ -2,6 +2,7 @@
 
 import React, { useEffect, useLayoutEffect, useMemo } from "react";
 import * as THREE from "three";
+import { SEMANTIC_TOKENS } from "../../lib/tokens";
 
 export interface DependencyCordsProps {
   /** 0..1 progress drawing cords in dependency order (0->1, 1->2, 2->3, 3->4) */
@@ -140,11 +141,11 @@ export function DependencyCords({
         return (
           <group key={idx}>
             <lineSegments geometry={lineGeos[idx]}>
-              <lineBasicMaterial color="#151B28" />
+              <lineBasicMaterial color={SEMANTIC_TOKENS.cobalt.ink} />
             </lineSegments>
             {info?.showArrow && (
               <mesh geometry={arrowGeo} position={info.tip} rotation={[0, info.dirAngle, 0]}>
-                <meshBasicMaterial color="#151B28" toneMapped={false} />
+                <meshBasicMaterial color={SEMANTIC_TOKENS.cobalt.ink} toneMapped={false} />
               </mesh>
             )}
           </group>

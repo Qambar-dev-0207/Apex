@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { getPerfFlags } from "../../lib/perfFlags";
 import { getEffectiveProgress, scrollStore } from "../../lib/scrollStore";
+import { SEMANTIC_TOKENS } from "../../lib/tokens";
 
 export type InkBurstVariant = "fail" | "pass" | "pin";
 
@@ -36,7 +37,12 @@ export function InkBurstVfx({
   scale?: number;
 }) {
   const p = Math.max(0, Math.min(1, progress));
-  const color = variant === "fail" ? "#B91C2E" : "#151B28";
+  const color =
+    variant === "fail"
+      ? SEMANTIC_TOKENS.red.ink
+      : variant === "pass"
+        ? SEMANTIC_TOKENS.green.ink
+        : SEMANTIC_TOKENS.amber.textSafe;
   const ringOpacity = p <= 0.01 ? 0 : Math.max(0.18, 0.92 - p * 0.68);
   const ringScale = 0.45 + p * 0.75;
 
@@ -181,11 +187,13 @@ export function CopyArcTrailVfx({
   start = [-0.08, 0.36, -0.02] as [number, number, number],
   end = [0.95, 0.56, -0.04] as [number, number, number],
   peakHeight = 0.22,
+  color = SEMANTIC_TOKENS.amber.textSafe,
 }: {
   progress: number;
   start?: [number, number, number];
   end?: [number, number, number];
   peakHeight?: number;
+  color?: string;
 }) {
   const p = Math.max(0, Math.min(1, progress));
 
@@ -222,7 +230,7 @@ export function CopyArcTrailVfx({
     <group>
       <lineSegments geometry={arcGeo}>
         <lineDashedMaterial
-          color="#151B28"
+          color={color}
           dashSize={0.07}
           gapSize={0.05}
           transparent
@@ -239,7 +247,7 @@ export function CopyArcTrailVfx({
         return (
           <mesh key={idx} position={[bx, by, bz]}>
             <sphereGeometry args={[0.022, 8, 8]} />
-            <meshBasicMaterial color="#151B28" toneMapped={false} />
+            <meshBasicMaterial color={color} toneMapped={false} />
           </mesh>
         );
       })}

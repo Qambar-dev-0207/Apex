@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { getPerfFlags } from "./perfFlags";
 import { PAGE_H, RULE_FIRST_Y, RULE_PITCH } from "./sheetTemplate";
+import { SEMANTIC_TOKENS, srgbHexToLinearColor } from "./tokens";
 
 /**
  * Composite shader material for inked notebook sheets:
@@ -31,8 +32,9 @@ export function createInkNotebookMaterial(options: {
       uHasStain: { value: 0.0 },
       uStainReveal: { value: 1.0 },
       uGroupAlpha: options.sharedAlphaUniform,
-      uInkColor: { value: new THREE.Color(options.inkColorHex ?? "#1B2436") }, // blue-black, never #000
-      uRedInkColor: { value: new THREE.Color("#B41E30") },
+      uPaperColor: { value: srgbHexToLinearColor(SEMANTIC_TOKENS.paper.base) },
+      uInkColor: { value: srgbHexToLinearColor(options.inkColorHex ?? SEMANTIC_TOKENS.ink.primary) },
+      uRedInkColor: { value: srgbHexToLinearColor(SEMANTIC_TOKENS.red.ink) },
       uUseRedSplit: { value: options.semanticRedRegion ? 1.0 : 0.0 },
       uRedYMin: { value: options.semanticRedRegion?.yMinUv ?? 1.0 },
       uRedYMaxLow: { value: options.semanticRedRegion?.labelBandMaxUv ?? 0.34 },
@@ -79,6 +81,7 @@ export function createInkNotebookMaterial(options: {
       uniform float uHasStain;
       uniform float uStainReveal;
       uniform float uGroupAlpha;
+      uniform vec3 uPaperColor;
       uniform vec3 uInkColor;
       uniform vec3 uRedInkColor;
       uniform float uUseRedSplit;
@@ -109,8 +112,8 @@ export function createInkNotebookMaterial(options: {
         float isTopFace = dot(normalize(vLocalNormal), uTopAxis);
 
         // 1. Cream archival paper base (#F4F1EA) + fine fibre tooth
-        float grain = uGrainWeight > 0.5 ? (hash21(floor(vUv * vec2(512.0, 344.0))) - 0.5) * 0.028 : 0.0;
-        vec3 paper = vec3(0.957, 0.945, 0.918) + vec3(grain);
+        float grain = uGrainWeight > 0.5 ? (hash21(floor(vUv * vec2(512.0, 344.0))) - 0.5) * 0.022 : 0.0;
+        vec3 paper = uPaperColor + vec3(grain);
 
         // 2. Crisp horizontal ruled lines matched identically to RULE_FIRST_Y / RULE_PITCH
         if (uRuled > 0.5 && isTopFace > 0.55) {
@@ -120,14 +123,14 @@ export function createInkNotebookMaterial(options: {
             float dy = abs(vUv.y - ruleY);
             float lineMask = 1.0 - smoothstep(0.0008, 0.0022, dy);
             if (vUv.x > 0.094 && vUv.x < 0.96) {
-              paper = mix(paper, vec3(0.79, 0.815, 0.855), lineMask * 0.72);
+              paper = mix(paper, vec3(0.64, 0.68, 0.75), lineMask * 0.65);
             }
           }
           // Vertical archival margin line at MARGIN_X (x = 96 / 1024 = 0.09375)
           if (uPunched > 0.5) {
             float dxm = abs(vUv.x - 0.09375);
             float mMask = 1.0 - smoothstep(0.0008, 0.0020, dxm);
-            paper = mix(paper, vec3(0.68, 0.66, 0.64), mMask * 0.55);
+            paper = mix(paper, vec3(0.46, 0.44, 0.41), mMask * 0.48);
           }
         }
 
@@ -138,7 +141,7 @@ export function createInkNotebookMaterial(options: {
           float ang = 0.025;
           vec2 rUv = vec2(rel.x * cos(ang) - rel.y * sin(ang), rel.x * sin(ang) + rel.y * cos(ang)) + cCenter;
           if (rUv.x >= uTapedLabelRect.x && rUv.x <= uTapedLabelRect.z && rUv.y >= uTapedLabelRect.y && rUv.y <= uTapedLabelRect.w) {
-            paper = vec3(0.922, 0.898, 0.855);
+            paper = vec3(0.75, 0.79, 0.90);
             float edge = min(min(rUv.x - uTapedLabelRect.x, uTapedLabelRect.z - rUv.x), min(rUv.y - uTapedLabelRect.y, uTapedLabelRect.w - rUv.y));
             if (edge < 0.0035) paper = mix(paper, uInkColor, 0.55);
           }
@@ -153,22 +156,16 @@ export function createInkNotebookMaterial(options: {
           vec2 stain = texture2D(uStainTex, inkUv).rg;
           float stCov = stain.r * smoothstep(0.0, 1.0, uStainReveal);
           float stDense = mix(0.75, 1.25, stain.g);
-          vec3 stTint = clamp(uInkColor * (1.0 / max(stDense, 0.72)), vec3(0.04), vec3(0.95));
+          vec3 stTint = clamp(uInkColor * (1.0 / max(stDense, 0.72)), vec3(0.02), vec3(0.95));
           col *= mix(vec3(1.0), stTint / max(paper, vec3(0.05)), stCov * 0.88);
         }
 
-        // 5. Composite Baked Organic Ink Text & Pen Marks (multiply blend over paper rules!)
+        // 5. Composite Semantic Baked Ink + Chisel Highlighter (optical multiply, mipmap-safe RGBA8!)
         if (uInkEnable > 0.5 && uHasInk > 0.5 && isTopFace > 0.55) {
-          vec2 ink = texture2D(uInkTex, inkUv).rg;
-          float cov = ink.r;
-          if (cov > 0.005) {
-            vec3 baseInk = (uUseRedSplit > 0.5 && (vUv.y > uRedYMin || vUv.y < uRedYMaxLow)) ? uRedInkColor : uInkColor;
-            // Dry-edge darkening: outer rim (higher G) pulls ink deeper/darker than centre
-            float edgeDark = mix(0.84, 1.18, ink.g);
-            vec3 inkCol = clamp(baseInk / max(edgeDark, 0.75), vec3(0.03), vec3(0.85));
-            // Optical multiply composite so underlying ruled baselines show naturally beneath pen ink
-            vec3 multTarget = clamp(inkCol / max(paper, vec3(0.05)), vec3(0.06), vec3(1.0));
-            col = paper * mix(vec3(1.0), multTarget, cov);
+          vec4 ink = texture2D(uInkTex, inkUv);
+          col *= ink.rgb;
+          if (uUseRedSplit > 0.5 && (vUv.y > uRedYMin || vUv.y < uRedYMaxLow) && ink.a > 0.02) {
+            col = mix(col, uRedInkColor, ink.a * 0.9);
           }
         }
 
