@@ -56,7 +56,7 @@
     color: var(--ink);
     font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
     overflow-x: clip;
-    min-height: 100vh;
+    min-height: 100svh;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -270,38 +270,23 @@
 
 /* Responsive Shot Runway: outer margins stay reserved strictly for the HUD overlay */
 .shot-section-frame {
-  height: auto;
-  border-bottom: 1px solid rgba(17, 17, 17, 0.14);
+  height: var(--shot-vh, 100svh);
+  min-height: var(--shot-vh, 100svh);
+  border-bottom: none;
 }
 
 .shot-inner-frame {
-  padding-top: 108px;
-  padding-bottom: 56px;
-  padding-left: max(24px, env(safe-area-inset-left));
-  padding-right: max(38px, calc(env(safe-area-inset-right) + 14px));
+  padding-top: calc(74px + env(safe-area-inset-top));
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(22px, calc(env(safe-area-inset-right) + 12px));
 }
 
-.static-artwork-slot {
-  display: block;
-}
-
-@media (min-width: 768px) and (max-width: 1023px) {
-  .shot-section-frame[data-static="false"] {
-    min-height: var(--shot-vh, 100svh);
-    height: auto;
-    padding-top: 0;
-    padding-bottom: 0;
-    border-bottom: none;
-  }
-}
-
-@media (min-width: 1024px) {
-  .shot-section-frame[data-static="false"] {
-    height: var(--shot-vh, 100svh);
-    padding-top: 0;
-    padding-bottom: 0;
-    border-bottom: none;
-  }
+.portrait-card-sheet {
+  max-height: 38svh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 @media (min-width: 768px) {
@@ -310,20 +295,6 @@
     padding-bottom: 72px;
     padding-left: max(40px, calc(env(safe-area-inset-left) + 16px));
     padding-right: max(84px, calc(env(safe-area-inset-right) + 56px));
-  }
-
-  .static-artwork-slot {
-    display: none;
-  }
-
-  [data-static-mode="true"] .static-artwork-slot {
-    display: block;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .static-artwork-slot {
-    display: block !important;
   }
 }
 

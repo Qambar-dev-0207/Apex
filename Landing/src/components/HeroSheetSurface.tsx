@@ -6,6 +6,7 @@ import { Html, Text } from "@react-three/drei";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import * as THREE from "three";
 import { getLoadState } from "../lib/loadCoordinator";
+import { getMotionMode } from "../lib/motionMode";
 import { getPerfFlags } from "../lib/perfFlags";
 import { scrollToShot, getEffectiveProgress } from "../lib/scrollStore";
 import { clamp01, getShotState, INSTALL_COMMAND, REPO_URL, SHOTS } from "../lib/shots";
@@ -28,11 +29,13 @@ export const heroSheetRuntime: HeroSheetTelemetry = {
 interface HeroSheetSurfaceProps {
   sheetGroupRef: React.RefObject<THREE.Group | null>;
   onReady: () => void;
+  isPortrait?: boolean;
 }
 
 export default function HeroSheetSurface({
   sheetGroupRef,
   onReady,
+  isPortrait = false,
 }: HeroSheetSurfaceProps) {
   const { camera } = useThree();
 
@@ -171,7 +174,8 @@ export default function HeroSheetSurface({
       setControlsInteractive(withinViewingCone);
     }
     const perfOff = getPerfFlags().off;
-    if (readyFiredRef.current && !introDoneRef.current && perfOff.ink) {
+    const { calmMotion } = getMotionMode();
+    if (readyFiredRef.current && !introDoneRef.current && (perfOff.ink || calmMotion || isPortrait)) {
       introDoneRef.current = true;
     }
 
@@ -353,24 +357,27 @@ export default function HeroSheetSurface({
         {SHOTS[0].subline}
       </Text>
 
-      {/* Black "Slip" Mesh Taped to the Sheet */}
-      <mesh ref={slipMeshRef} position={[0, -0.66, 0.002]}>
-        <boxGeometry args={[2.68, 0.44, 0.004]} />
-        <meshBasicMaterial color="#111111" transparent opacity={1} />
-      </mesh>
+      {/* Black "Slip" Mesh Taped to the Sheet & Desktop DOM <Html transform> Controls (omitted on portrait mobile) */}
+      {!isPortrait && (
+        <>
+          <mesh ref={slipMeshRef} position={[0, -0.66, 0.002]}>
+            <boxGeometry args={[2.68, 0.44, 0.004]} />
+            <meshBasicMaterial color="#111111" transparent opacity={1} />
+          </mesh>
 
-      {/* Two Translucent Masking Tape Strips Holding the Slip */}
-      <mesh ref={tapeLeftRef} position={[-1.22, -0.445, 0.005]} rotation={[0, 0, 0.24]}>
-        <boxGeometry args={[0.26, 0.08, 0.003]} />
-        <meshBasicMaterial color="#EAE5DA" transparent opacity={0.74} />
-      </mesh>
-      <mesh ref={tapeRightRef} position={[1.22, -0.445, 0.005]} rotation={[0, 0, -0.19]}>
-        <boxGeometry args={[0.26, 0.08, 0.003]} />
-        <meshBasicMaterial color="#EAE5DA" transparent opacity={0.74} />
-      </mesh>
+          <mesh ref={tapeLeftRef} position={[-1.22, -0.445, 0.005]} rotation={[0, 0, 0.24]}>
+            <boxGeometry args={[0.26, 0.08, 0.003]} />
+            <meshBasicMaterial color="#EAE5DA" transparent opacity={0.74} />
+          </mesh>
+          <mesh ref={tapeRightRef} position={[1.22, -0.445, 0.005]} rotation={[0, 0, -0.19]}>
+            <boxGeometry args={[0.26, 0.08, 0.003]} />
+            <meshBasicMaterial color="#EAE5DA" transparent opacity={0.74} />
+          </mesh>
+        </>
+      )}
 
-      {/* Real DOM Controls Inheriting Sheet Transform via <Html transform> (scale=0.5 + scale(2)) */}
-      {!getPerfFlags().off.html && (
+      {/* Real DOM Controls Inheriting Sheet Transform via <Html transform> — desktop/landscape ONLY */}
+      {!isPortrait && !getPerfFlags().off.html && (
       <Html
         transform
         distanceFactor={2}

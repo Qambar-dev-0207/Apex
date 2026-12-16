@@ -5,9 +5,10 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
 import { updateLoadMilestone } from "../lib/loadCoordinator";
+import { getMotionMode, reportWebGLFailure, clearWebGLFailure, useMotionMode } from "../lib/motionMode";
 import { getPerfFlags, perfRuntime } from "../lib/perfFlags";
 import { inkVramTracker } from "../lib/inkPipeline";
-import { getEffectiveProgress, scrollStore } from "../lib/scrollStore";
+import { getEffectiveProgress, scrollStore, subscribeScroll } from "../lib/scrollStore";
 import { getStageRect } from "../lib/stageStore";
 import { SEMANTIC_TOKENS } from "../lib/tokens";
 
@@ -115,12 +116,14 @@ function rectsIntersect(a: ProjectedRect, b: DOMRect): boolean {
 
 function CheckpointStackWorld({
   debugMode,
+  isPortrait,
   shot06Enabled,
   shot07Enabled,
   shot08Enabled,
   onHeroReady,
 }: {
   debugMode: boolean;
+  isPortrait: boolean;
   shot06Enabled: boolean;
   shot07Enabled: boolean;
   shot08Enabled: boolean;
@@ -268,14 +271,17 @@ function CheckpointStackWorld({
     const cpuT0 = performance.now();
     const camera = state.camera;
     const dt = Math.min(delta, 0.05);
+    const { calmMotion } = getMotionMode();
     const p = getEffectiveProgress();
-    const s = getShotState(p);
+    const s = getShotState(p, calmMotion);
     const { activeIndex, localProgress, easedProgress } = s;
 
     const isDebugJump = scrollStoreDebugActive();
-    const steppedTime = isDebugJump
-      ? Math.floor(p * 240) / 8
-      : Math.floor(state.clock.elapsedTime * 8) / 8;
+    const steppedTime = calmMotion
+      ? 0
+      : isDebugJump
+        ? Math.floor(p * 240) / 8
+        : Math.floor(state.clock.elapsedTime * 8) / 8;
 
     const useChiselTip = activeIndex === 2 || activeIndex === 6;
     if (penNibRef.current && penChiselRef.current) {
@@ -325,8 +331,8 @@ function CheckpointStackWorld({
       if (getPerfFlags().off.pen) {
         penRef.current.visible = false;
       } else {
-        const jitterX = Math.sin(steppedTime * 11.3) * 0.006;
-        const jitterY = Math.cos(steppedTime * 13.7) * 0.005;
+        const jitterX = calmMotion ? 0 : Math.sin(steppedTime * 11.3) * 0.006;
+        const jitterY = calmMotion ? 0 : Math.cos(steppedTime * 13.7) * 0.005;
 
         if (activeIndex === 0) {
           if (heroSheetRuntime.underlineActive) {
@@ -691,7 +697,7 @@ function CheckpointStackWorld({
       fCur.viewOffsetX = targetFraming.viewOffsetX;
       fCur.viewOffsetY = targetFraming.viewOffsetY;
     } else {
-      const lambda = activeIndex === 4 && localProgress < 0.16 ? 22 : 12;
+      const lambda = calmMotion ? 26 : activeIndex === 4 && localProgress < 0.16 ? 22 : 12;
       fCur.target[0] = THREE.MathUtils.damp(fCur.target[0], targetFraming.target[0], lambda, dt);
       fCur.target[1] = THREE.MathUtils.damp(fCur.target[1], targetFraming.target[1], lambda, dt);
       fCur.target[2] = THREE.MathUtils.damp(fCur.target[2], targetFraming.target[2], lambda, dt);
@@ -730,8 +736,9 @@ function CheckpointStackWorld({
       const minLeftAllowed = stageDampRef.current.left + halfEstW * 0.92;
       targetStageCx = Math.max(minLeftAllowed, Math.min(stageCx, maxRightAllowed - stackHalfW));
     }
-    const desiredCenter: [number, number] | undefined =
-      size.width >= 768
+    const desiredCenter: [number, number] | undefined = isPortrait
+      ? [stageCx, stageDampRef.current.top + stageDampRef.current.height * 0.52]
+      : size.width >= 768
         ? [lerpNum(heroCx, targetStageCx, stageBlend), verticalSafeCy]
         : undefined;
 
@@ -1042,7 +1049,11 @@ function CheckpointStackWorld({
         <group ref={activeSheetGroupRef} position={[0, 0.03, 0]}>
           <mesh ref={activeSheetMeshRef} geometry={sheetGeo} material={activePaperMat} />
           <lineSegments ref={activeOutlineRef} geometry={sheetEdgesGeo} material={wobbleOutlineMat} />
-          <HeroSheetSurface sheetGroupRef={activeSheetGroupRef} onReady={onHeroReady ?? (() => {})} />
+          <HeroSheetSurface
+            sheetGroupRef={activeSheetGroupRef}
+            isPortrait={isPortrait}
+            onReady={onHeroReady ?? (() => {})}
+          />
         </group>
 
         {/* Pen Draw-On Perimeter & DAG Spine Line */}
@@ -1124,11 +1135,32 @@ function CheckpointStackWorld({
   );
 }
 
+function CalmMotionInvalidator({ active }: { active: boolean }) {
+  const { invalidate } = useThree();
+  useEffect(() => {
+    if (!active) return;
+    invalidate();
+    return subscribeScroll(() => invalidate());
+  }, [active, invalidate]);
+  return null;
+}
+
 export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => void }) {
+  const { isPortrait, calmMotion } = useMotionMode();
   const [dpr, setDpr] = useState(1.5);
   const [hidden, setHidden] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
   const [sheetFlags, setSheetFlags] = useState(() => resolveShotContentFlags(""));
+  const [sceneKey, setSceneKey] = useState(0);
+  const lossTimerRef = useRef<number | null>(null);
+  const contextCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (lossTimerRef.current !== null) window.clearTimeout(lossTimerRef.current);
+      contextCleanupRef.current?.();
+    };
+  }, []);
 
   useEffect(() => {
     updateLoadMilestone({ chunkLoaded: true });
@@ -1159,6 +1191,30 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
 
     try {
       const ctx = gl.getContext();
+      const canvas = gl.domElement;
+      contextCleanupRef.current?.();
+      const onLost = (e: Event) => {
+        e.preventDefault();
+        if (lossTimerRef.current !== null) window.clearTimeout(lossTimerRef.current);
+        lossTimerRef.current = window.setTimeout(() => {
+          reportWebGLFailure();
+        }, 2200);
+      };
+      const onRestored = () => {
+        if (lossTimerRef.current !== null) {
+          window.clearTimeout(lossTimerRef.current);
+          lossTimerRef.current = null;
+        }
+        clearWebGLFailure();
+        setSceneKey((k) => k + 1);
+      };
+      canvas.addEventListener("webglcontextlost", onLost, false);
+      canvas.addEventListener("webglcontextrestored", onRestored, false);
+      contextCleanupRef.current = () => {
+        canvas.removeEventListener("webglcontextlost", onLost, false);
+        canvas.removeEventListener("webglcontextrestored", onRestored, false);
+      };
+
       const ext = ctx.getExtension("WEBGL_debug_renderer_info");
       const vendor = String(ext ? ctx.getParameter(ext.UNMASKED_VENDOR_WEBGL) : ctx.getParameter(ctx.VENDOR));
       const renderer = String(ext ? ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ctx.getParameter(ctx.RENDERER));
@@ -1211,12 +1267,14 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
     <>
       <div
         className="fixed inset-0 z-0 pointer-events-none select-none"
+        style={{ touchAction: "pan-y" }}
         aria-hidden="true"
       >
         <Canvas
+          key={sceneKey}
           onCreated={handleCreated}
-          dpr={[1, Math.min(1.75, dpr)]}
-          frameloop={hidden ? "never" : "always"}
+          dpr={isPortrait ? [1, Math.min(1.5, dpr)] : [1, Math.min(1.75, dpr)]}
+          frameloop={hidden ? "never" : calmMotion ? "demand" : "always"}
           camera={{ position: [0.05, 5.2, 1.15], fov: 38, near: 0.1, far: 50 }}
           gl={{
             antialias: true,
@@ -1225,11 +1283,13 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
           }}
         >
           <PerformanceMonitor
-            onDecline={() => setDpr(1.1)}
-            onIncline={() => setDpr(1.65)}
+            onDecline={() => setDpr(isPortrait ? 1.0 : 1.1)}
+            onIncline={() => setDpr(isPortrait ? 1.5 : 1.65)}
           />
+          <CalmMotionInvalidator active={calmMotion} />
           <CheckpointStackWorld
             debugMode={debugMode}
+            isPortrait={isPortrait}
             shot06Enabled={sheetFlags.shot06}
             shot07Enabled={sheetFlags.shot07}
             shot08Enabled={sheetFlags.shot08}
