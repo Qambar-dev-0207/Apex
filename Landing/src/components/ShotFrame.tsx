@@ -145,6 +145,7 @@ export default function ShotFrame({
                 </div>
                 {hero3DActive && (
                   <div className="sr-only">
+                    <p>{shot.kicker}</p>
                     <h1>
                       Checks its work.
                       <br />

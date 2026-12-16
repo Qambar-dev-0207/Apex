@@ -12,17 +12,26 @@ export default function Shot01HeroContent() {
     <div
       data-card
       data-card-shot="0"
-      className="w-full max-w-[540px] paper-veil p-4 sm:p-6 space-y-3 sm:space-y-4"
+      className="w-full max-w-[540px] paper-veil p-4 sm:p-6 space-y-2.5 sm:space-y-3.5"
     >
-      <h1 className="font-display text-[clamp(32px,4.2vw,62px)] leading-[0.98] text-[#111111] min-h-[64px]">
+      <p
+        data-category-line="true"
+        className="font-mono-label text-[11px] sm:text-[12px] font-semibold tracking-[0.03em] text-[#14110F]"
+      >
+        <span className="border-b-2 border-[#1E3FD8] pb-[2px]">
+          A local-first harness for AI agents.
+        </span>
+      </p>
+
+      <h1 className="font-display text-[clamp(30px,4.2vw,60px)] leading-[0.98] text-[#111111] min-h-[60px]">
         Checks its work.
         <br />
         <span className="italic text-[#B91C2E]">Undoes</span> its mistakes.
       </h1>
 
       <p className="font-prose text-[13.5px] sm:text-[14.5px] text-[#33373E] min-h-[40px]">
-        <span className="border-b-2 border-[#1E3FD8] pb-[1px]">APEX plans a task as a graph</span>
-        , <span className="hl-amber">snapshots</span> before edits, and{" "}
+        <span className="border-b-2 border-[#1E3FD8] pb-[1px]">APEX is a harness for AI agents.</span>{" "}
+        It plans a task as a graph, <span className="hl-amber">snapshots</span> before edits, and{" "}
         <span className="hl-green">restores clean files</span> on failure.
       </p>
 

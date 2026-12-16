@@ -27,6 +27,7 @@ import { EndCardSheetScene } from "./EndCardSheetScene";
 import { RewindSheetScene } from "./RewindSheetScene";
 import HeroSheetSurface, { heroSheetRuntime } from "./HeroSheetSurface";
 import { DioramaScene3D } from "./diorama/DioramaScene3D";
+import { buildAgentPenTagTexture } from "../lib/dioramaMaterials";
 
 const NODE_X = [-1.05, -0.52, 0.0, 0.52, 1.05] as const;
 
@@ -214,6 +215,15 @@ function CheckpointStackWorld({
   const penNibRef = useRef<THREE.Mesh>(null);
   const penChiselRef = useRef<THREE.Mesh>(null);
   const penChiselMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const agentTagRef = useRef<THREE.Group>(null);
+  const tagParentQuat = useMemo(() => new THREE.Quaternion(), []);
+  const agentTagTex = useMemo(() => buildAgentPenTagTexture(), []);
+  const agentLeaderGeo = useMemo(() => {
+    const pts = new Float32Array([0.04, 0.72, 0, 0.24, 0.94, 0]);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pts, 3));
+    return g;
+  }, []);
   const fpsAccumRef = useRef({ frames: 0, time: 0, lastFps: 60 });
   const cpuRingRef = useRef(new Float32Array(64));
   const cpuRingIdxRef = useRef(0);
@@ -235,6 +245,8 @@ function CheckpointStackWorld({
       stackOutlineMat.dispose();
       nodeMats.forEach((m) => m.dispose());
       nodeOutlineMats.forEach((m) => m.dispose());
+      agentTagTex.dispose();
+      agentLeaderGeo.dispose();
     };
   }, [
     sheetGeo,
@@ -248,6 +260,8 @@ function CheckpointStackWorld({
     stackOutlineMat,
     nodeMats,
     nodeOutlineMats,
+    agentTagTex,
+    agentLeaderGeo,
   ]);
 
   useFrame((state, delta) => {
@@ -331,11 +345,11 @@ function CheckpointStackWorld({
           }
           penRef.current.visible = true;
         } else if (activeIndex === 1) {
-          // Tuck pen cleanly out of Anatomy Beat callouts, then track plan folding
+          // Tuck pen cleanly out of Anatomy Beat callouts, then keep pen + "AI agent" tag well inside viewport
           penRef.current.position.set(
-            localProgress < 0.36 ? -1.45 + jitterX : lerpNum(-1.05, 1.05, clamp01((localProgress - 0.36) / 0.55)) + jitterX,
-            0.62 + jitterY,
-            0.62
+            localProgress < 0.36 ? -1.45 + jitterX : lerpNum(-0.75, 0.32, clamp01((localProgress - 0.36) / 0.55)) + jitterX,
+            0.52 + jitterY,
+            0.64
           );
           penRef.current.visible = localProgress >= 0.36;
         } else if (activeIndex === 2) {
@@ -355,12 +369,38 @@ function CheckpointStackWorld({
           penRef.current.position.set(0.92 + jitterX, 0.34 + jitterY, 0.88);
           penRef.current.visible = true;
         } else if (activeIndex === 5 && shot06Enabled) {
-          // Shot 06 restore: pen draws final verification tick on restored Block 4 (4. Verify)
-          penRef.current.position.set(0.58 + jitterX, 0.36 + jitterY, 0.08);
-          penRef.current.visible = localProgress >= 0.72;
+          // Shot 06 restore: stay clipped during spool rewind, then draw final tick, lift off page & rest
+          const liftT = clamp01((localProgress - 0.72) / 0.22);
+          penRef.current.position.set(
+            lerpNum(0.76, 1.06, liftT) + jitterX * (1 - liftT),
+            lerpNum(0.36, 0.22, liftT) + Math.sin(liftT * Math.PI) * 0.28 + jitterY * (1 - liftT),
+            lerpNum(0.32, 0.88, liftT)
+          );
+          penRef.current.rotation.set(
+            lerpNum(0.25, Math.PI * 0.46, liftT),
+            lerpNum(0.1, 0.24, liftT),
+            lerpNum(-0.52, -1.28, liftT)
+          );
+          penRef.current.visible = true;
         } else {
           penRef.current.position.set(1.45 + jitterX, 0.25, 0.78);
+          penRef.current.rotation.set(0.25, 0.1, -0.52);
           penRef.current.visible = activeIndex < 6;
+        }
+        if (activeIndex !== 5 || !shot06Enabled) {
+          penRef.current.rotation.set(0.25, 0.1, -0.52);
+        }
+        if (agentTagRef.current) {
+          const showAgent =
+            (activeIndex === 0 && !heroSheetRuntime.underlineActive) ||
+            (activeIndex === 1 && localProgress >= 0.34);
+          agentTagRef.current.visible = showAgent;
+          if (showAgent) {
+            penRef.current.updateMatrixWorld(true);
+            penRef.current.getWorldQuaternion(tagParentQuat);
+            tagParentQuat.invert().multiply(camera.quaternion);
+            agentTagRef.current.quaternion.copy(tagParentQuat);
+          }
         }
       }
     }
@@ -975,7 +1015,7 @@ function CheckpointStackWorld({
         </group>
 
         {/* Shots 02-06 Unified Paper-Craft Diorama */}
-        <DioramaScene3D />
+        <DioramaScene3D penPositionRef={penRef} />
 
         {/* Legacy RewindSheetScene retained cleanly off when DioramaScene3D owns Shot 06 */}
         <RewindSheetScene enabled={false} />
@@ -1068,6 +1108,16 @@ function CheckpointStackWorld({
             <boxGeometry args={[0.088, 0.14, 0.036]} />
             <meshBasicMaterial ref={penChiselMatRef} color={SEMANTIC_TOKENS.amber.highlighter} />
           </mesh>
+          {/* Pen-lettered "AI agent" callout tag + leader line in Shots 01 & 02 */}
+          <group ref={agentTagRef} position={[0.16, 0.78, 0.0]}>
+            <lineSegments geometry={agentLeaderGeo} position={[-0.16, -0.78, 0]}>
+              <lineBasicMaterial color={SEMANTIC_TOKENS.ink.primary} />
+            </lineSegments>
+            <mesh position={[0.18, 0.18, 0]}>
+              <planeGeometry args={[0.42, 0.14]} />
+              <meshBasicMaterial map={agentTagTex} toneMapped={false} />
+            </mesh>
+          </group>
         </group>
       </group>
     </>

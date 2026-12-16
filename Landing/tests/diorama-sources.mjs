@@ -51,15 +51,24 @@ const calcTestPy = fs.readFileSync(
 );
 const rewindTs = fs.readFileSync(path.join(landingDir, "src/lib/rewind.ts"), "utf8");
 const runTapeTs = fs.readFileSync(path.join(landingDir, "src/lib/runTapeMachine.ts"), "utf8");
+const readmeMd = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
+const docsHarnessMd = fs.readFileSync(path.join(repoRoot, "docs/HARNESS.md"), "utf8");
 
 // 1. Every permitted 3D diorama string must appear in CONCEPT.md and/or a verified repo source file
-const corpusCombined = [conceptMd, harnessPy, calcTestPy, rewindTs, runTapeTs].join("\n");
+const corpusCombined = [conceptMd, harnessPy, calcTestPy, rewindTs, runTapeTs, readmeMd, docsHarnessMd].join("\n");
 for (const allowed of dioramaMod.DIORAMA_ALLOWED_STRINGS) {
   assert(
     corpusCombined.includes(allowed),
     `Printed string "${allowed}" not found in CONCEPT.md or verified repo source files`
   );
 }
+
+// 1b. Shot 02 Wrap Beat must expose BOTH "AI agent" and "harness" simultaneously
+const wrapBeat = dioramaMod.evaluateDioramaWorld(1, 0.72);
+assert(
+  wrapBeat.visibleLabels.includes("AI agent") && wrapBeat.visibleLabels.includes("harness"),
+  `Shot 02 wrap beat missing "AI agent" and "harness": ${wrapBeat.visibleLabels.join(", ")}`
+);
 
 // 2. Real code facts grounded in actual backend source files
 assert(harnessPy.includes("shutil.copy2"), "src/core/harness.py missing shutil.copy2");

@@ -103,6 +103,15 @@ export const EXTERNAL_SLIP_DATA = {
 
 export const ANATOMY_LABELS = ["STEP", "MODEL local", "SNAPSHOT", "VERIFY"] as const;
 
+export const HARNESS_VERBS = ["plan", "snapshot", "verify", "restore"] as const;
+
+export const HARNESS_STORY_LABELS = [
+  "AI agent",
+  "harness",
+  "APEX",
+  ...HARNESS_VERBS,
+] as const;
+
 /**
  * Exhaustive list of every text string permitted to appear inside the 3D diorama
  * across Shots 02-06 and /dev/diorama. Verified by automated source-traceability test.
@@ -110,6 +119,7 @@ export const ANATOMY_LABELS = ["STEP", "MODEL local", "SNAPSHOT", "VERIFY"] as c
 export const DIORAMA_ALLOWED_STRINGS: readonly string[] = [
   ...STEP_BLOCKS.map((b) => b.label),
   ...ANATOMY_LABELS,
+  ...HARNESS_STORY_LABELS,
   "disk untouched",
   ...LANE_STATIONS,
   "local",
@@ -190,6 +200,18 @@ export interface SnapTagFlightState {
   rotationZ: number;
 }
 
+export interface HarnessRigState {
+  visible: boolean;
+  assemble: number;
+  tetherClipped: boolean;
+  tetherTaut: number;
+  spoolWind: number;
+  penRested: boolean;
+  showAgentTag: boolean;
+  showHarnessTag: boolean;
+  showWrapVerbs: boolean;
+}
+
 export interface DioramaWorldState {
   active: boolean;
   shotIndex: number;
@@ -268,6 +290,8 @@ export interface DioramaWorldState {
   };
   /** Active label list currently legible in frame (for HUD/test max<=6 enforcement) */
   visibleLabels: string[];
+  /** Unified cobalt harness rig, tether tension, spool rewind & pen rest state */
+  harnessRig: HarnessRigState;
 }
 
 /**
@@ -321,24 +345,39 @@ export function evaluateDioramaWorld(
       copyArcBadge: { visible: false, position: [-0.34, 0.56, 0.64], progress: 0 },
       damagedTileDrop: { visible: false, position: [0.36, 0, 0.68], rotation: [0, 0, 0], scale: 0.62 },
       visibleLabels: [],
+      harnessRig: {
+        visible: false,
+        assemble: 0,
+        tetherClipped: false,
+        tetherTaut: 0,
+        spoolWind: 0,
+        penRested: false,
+        showAgentTag: shotIndex === 0,
+        showHarnessTag: false,
+        showWrapVerbs: false,
+      },
     };
   }
 
-  // ── SHOT 02: PLAN (Anatomy Beat 0..0.36 -> Tracing Sheet Rise + 5 Folding Blocks + Cords + Pins)
+  // ── SHOT 02: PLAN + WRAP MOMENT (Anatomy Beat 0..0.30 -> Plan 0.30..0.58 -> Cobalt Harness Wrap Hold 0.58..1.00)
   if (shotIndex === 1) {
-    const inAnatomy = lp < 0.36;
-    const explodeUp = clamp01(lp / 0.12);
-    const explodeDown = 1 - clamp01((lp - 0.24) / 0.11);
+    const inAnatomy = lp < 0.32;
+    const explodeUp = clamp01(lp / 0.11);
+    const explodeDown = 1 - clamp01((lp - 0.21) / 0.10);
     const anatomyExplode = inAnatomy ? Math.min(explodeUp, explodeDown) : 0;
     const labelOpacity = inAnatomy
-      ? Math.min(clamp01((lp - 0.04) / 0.08), 1 - clamp01((lp - 0.25) / 0.08))
+      ? Math.min(clamp01((lp - 0.04) / 0.07), 1 - clamp01((lp - 0.22) / 0.08))
       : 0;
 
-    // Transition Block 1 smoothly from hero anatomy origin [0, 0.06, 0.04] to graph slot [-1.02, y, -0.44]
-    const moveToSlotT = easeInOutCubic((lp - 0.30) / 0.14);
-    const sheetRiseT = easeOutCubic((lp - 0.33) / 0.22);
+    // Transition Block 1 smoothly from hero anatomy origin [0, 0.06, 0.04] to graph slot [-0.96, y, -0.46]
+    const moveToSlotT = easeInOutCubic((lp - 0.26) / 0.14);
+    const sheetRiseT = easeOutCubic((lp - 0.28) / 0.20);
     const planY = lerp(0.02, 0.46, sheetRiseT);
-    const cordsProgress = clamp01((lp - 0.68) / 0.18);
+    const cordsProgress = clamp01((lp - 0.38) / 0.12);
+    // Hold WRAP BEAT across lp >= 0.48 (>= 1 beat while Shot 02 card remains cleanly centered in sticky frame)
+    const wrapAssemble = easeOutCubic((lp - 0.42) / 0.14);
+    const inWrapHold = lp >= 0.48;
+    const tetherClipped = lp >= 0.52;
 
     const blocks: BlockRuntimeState[] = STEP_BLOCKS.map((spec, idx) => {
       if (idx === 0) {
@@ -346,8 +385,8 @@ export function evaluateDioramaWorld(
         const by = lerp(0.06, planY, moveToSlotT);
         const bz = lerp(0.06, DIORAMA_BLOCK_REST_POS[0][1], moveToSlotT);
         const bScale = lerp(0.86, 0.6, moveToSlotT);
-        const isPinned = lp >= 0.80;
-        const pinBurst = isPinned ? clamp01((lp - 0.80) / 0.12) : 0;
+        const isPinned = lp >= 0.62;
+        const pinBurst = isPinned ? clamp01((lp - 0.62) / 0.12) : 0;
         return {
           visible: !inAnatomy || anatomyExplode < 0.04,
           position: [bx, by, bz],
@@ -364,9 +403,9 @@ export function evaluateDioramaWorld(
       }
 
       // Blocks 2..5 fold up sequentially in dependency order after Anatomy Beat
-      const foldStart = 0.36 + (idx - 1) * 0.075;
-      const foldT = easeOutCubic((lp - foldStart) / 0.14);
-      const pinStart = 0.81 + idx * 0.032;
+      const foldStart = 0.30 + (idx - 1) * 0.055;
+      const foldT = easeOutCubic((lp - foldStart) / 0.12);
+      const pinStart = 0.63 + idx * 0.025;
       const isPinned = lp >= pinStart;
       return {
         visible: foldT > 0.02,
@@ -385,6 +424,8 @@ export function evaluateDioramaWorld(
 
     const visibleLabels = inAnatomy
       ? [...ANATOMY_LABELS]
+      : inWrapHold
+      ? ["AI agent", "harness", "plan", "snapshot", "verify", "restore"]
       : [...STEP_BLOCKS.map((b) => b.label), "disk untouched"];
 
     return {
@@ -393,30 +434,51 @@ export function evaluateDioramaWorld(
       localProgress: lp,
       anatomy: { active: inAnatomy && anatomyExplode >= 0.04, explode: anatomyExplode, labelOpacity },
       planSheet: {
-        visible: lp >= 0.31,
+        visible: lp >= 0.27,
         y: planY,
-        opacity: clamp01((lp - 0.31) / 0.14) * 0.72,
-        showUntouchedNote: lp >= 0.44,
+        opacity: clamp01((lp - 0.27) / 0.12) * 0.72,
+        showUntouchedNote: lp >= 0.40 && !inWrapHold,
       },
       cordsProgress,
-      lane: { visible: false, activeStation: null },
+      lane: { visible: inWrapHold, activeStation: null },
       blocks,
       flyingTag: { visible: false, label: "SNAP 01", position: [0, 0, 0], rotationZ: 0 },
-      drawer: { visible: false, position: [-0.88, 0, 0.44], activeTabIdx: 0, copyExtract: 0 },
+      drawer: {
+        visible: inWrapHold,
+        position: [-0.94, 0, 0.48],
+        activeTabIdx: 0,
+        copyExtract: 0,
+      },
       snapCopyTile: { visible: false, position: [0, 0, 0], rotation: [0, 0, 0], scale: 0.65 },
       fileTile: {
-        visible: lp >= 0.32,
+        visible: lp >= 0.28,
         position: [0.0, 0.0, 0.26],
         scale: 0.7,
         editProgress: 0,
         failed: false,
         restored: false,
       },
-      verifyGate: { visible: false, position: [1.04, 0.01, 0.02], gateState: "idle", stampBounce: 0 },
+      verifyGate: {
+        visible: inWrapHold,
+        position: [1.14, 0.01, 0.1],
+        gateState: "idle",
+        stampBounce: 0,
+      },
       externalSlip: { visible: false, position: [1.24, 0.01, 0.58] },
       copyArcBadge: { visible: false, position: [-0.34, 0.56, 0.64], progress: 0 },
       damagedTileDrop: { visible: false, position: [0.36, 0, 0.68], rotation: [0, 0, 0], scale: 0.62 },
       visibleLabels,
+      harnessRig: {
+        visible: wrapAssemble > 0.02,
+        assemble: wrapAssemble,
+        tetherClipped,
+        tetherTaut: 0.24,
+        spoolWind: 0,
+        penRested: false,
+        showAgentTag: lp >= 0.34,
+        showHarnessTag: wrapAssemble >= 0.5,
+        showWrapVerbs: inWrapHold,
+      },
     };
   }
 
@@ -533,6 +595,17 @@ export function evaluateDioramaWorld(
       curSnap.label,
       FILE_TILE_DATA.filename,
     ],
+    harnessRig: {
+      visible: true,
+      assemble: 1,
+      tetherClipped: true,
+      tetherTaut: 0.22,
+      spoolWind: 0,
+      penRested: false,
+      showAgentTag: false,
+      showHarnessTag: false,
+      showWrapVerbs: false,
+    },
   };
   }
 
@@ -653,6 +726,17 @@ export function evaluateDioramaWorld(
       FILE_TILE_DATA.filename,
       STEP_BLOCKS[activeStepIdx].label,
     ],
+    harnessRig: {
+      visible: true,
+      assemble: 1,
+      tetherClipped: true,
+      tetherTaut: 0.28,
+      spoolWind: 0,
+      penRested: false,
+      showAgentTag: false,
+      showHarnessTag: false,
+      showWrapVerbs: false,
+    },
   };
   }
 
@@ -738,6 +822,17 @@ export function evaluateDioramaWorld(
         STEP_BLOCKS[3].label,
         STEP_BLOCKS[4].label,
       ],
+      harnessRig: {
+        visible: true,
+        assemble: 1,
+        tetherClipped: true,
+        tetherTaut: 1.0,
+        spoolWind: 0,
+        penRested: false,
+        showAgentTag: false,
+        showHarnessTag: false,
+        showWrapVerbs: false,
+      },
     };
   }
 
@@ -901,6 +996,17 @@ export function evaluateDioramaWorld(
       scale: damagedDropScale,
     },
     visibleLabels: rewindLabels,
+    harnessRig: {
+      visible: true,
+      assemble: 1,
+      tetherClipped: s < 0.78,
+      tetherTaut: s < 0.18 ? 1.0 : 1 - clamp01((s - 0.18) / 0.45) * 0.7,
+      spoolWind: s >= 0.20 ? clamp01((s - 0.20) / 0.58) : 0,
+      penRested: s >= 0.68,
+      showAgentTag: false,
+      showHarnessTag: false,
+      showWrapVerbs: false,
+    },
   };
 }
 
