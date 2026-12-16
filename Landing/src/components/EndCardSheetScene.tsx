@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { getEffectiveProgress } from "../lib/scrollStore";
+import { getPerfFlags } from "../lib/perfFlags";
 import { getShotState } from "../lib/shots";
 import {
   CONTACT_PHONE,
@@ -291,6 +292,7 @@ export function EndCardSheetScene({ enabled }: { enabled: boolean }) {
       <mesh geometry={tapeGeo} material={tapeMat} position={[1.41, 0.013, 0.62]} rotation={[0, 0.36, 0]} />
 
       {/* Transparent, Selectable & Focusable <a> Hit Targets Over Baked Ink Links */}
+      {!getPerfFlags().off.html && (
       <group rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.014, 0]}>
         <Html
           transform
@@ -369,6 +371,7 @@ export function EndCardSheetScene({ enabled }: { enabled: boolean }) {
           </div>
         </Html>
       </group>
+      )}
     </group>
   );
 }

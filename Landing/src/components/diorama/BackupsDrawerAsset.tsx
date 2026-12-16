@@ -7,6 +7,7 @@ import {
   buildFileTileTexture,
 } from "../../lib/dioramaMaterials";
 import { DRAWER_DATA } from "../../lib/dioramaWorld";
+import { getPerfFlags } from "../../lib/perfFlags";
 import { PaperBoxEdges } from "./PaperPrimitives";
 import { CopyArcTrailVfx, PaperDustVfx } from "./DioramaVfx";
 
@@ -56,10 +57,12 @@ export function BackupsDrawerAsset({
   return (
     <group position={position} rotation={rotation} scale={scale}>
       {/* Contact Shadow */}
-      <mesh position={[0.07, 0.005, 0.08]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[1.64, 1.18]} />
-        <meshBasicMaterial color="#CFC7B4" transparent opacity={0.62} toneMapped={false} />
-      </mesh>
+      {!getPerfFlags().off.shadows && (
+        <mesh position={[0.07, 0.005, 0.08]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[1.64, 1.18]} />
+          <meshBasicMaterial color="#CFC7B4" transparent opacity={0.62} toneMapped={false} />
+        </mesh>
+      )}
 
       {/* Outer Cardboard Slotted Box */}
       <group position={[0, 0.26, 0]}>

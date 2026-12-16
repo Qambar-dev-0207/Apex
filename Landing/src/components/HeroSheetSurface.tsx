@@ -6,6 +6,7 @@ import { Html, Text } from "@react-three/drei";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import * as THREE from "three";
 import { getLoadState } from "../lib/loadCoordinator";
+import { getPerfFlags } from "../lib/perfFlags";
 import { scrollToShot, getEffectiveProgress } from "../lib/scrollStore";
 import { clamp01, getShotState, INSTALL_COMMAND, REPO_URL, SHOTS } from "../lib/shots";
 import { createInkTextRevealMaterial } from "../lib/sketchMaterials";
@@ -148,6 +149,10 @@ export default function HeroSheetSurface({
     if (interactiveStateRef.current !== withinViewingCone) {
       interactiveStateRef.current = withinViewingCone;
       setControlsInteractive(withinViewingCone);
+    }
+    const perfOff = getPerfFlags().off;
+    if (readyFiredRef.current && !introDoneRef.current && perfOff.ink) {
+      introDoneRef.current = true;
     }
 
     // Scroll visibility factor for printed ink + taped slip (belongs strictly to Shot 01 cold open)
@@ -321,6 +326,7 @@ export default function HeroSheetSurface({
       </mesh>
 
       {/* Real DOM Controls Inheriting Sheet Transform via <Html transform> (scale=0.5 + scale(2)) */}
+      {!getPerfFlags().off.html && (
       <Html
         transform
         distanceFactor={2}
@@ -410,6 +416,7 @@ export default function HeroSheetSurface({
           </div>
         </div>
       </Html>
+      )}
     </group>
   );
 }

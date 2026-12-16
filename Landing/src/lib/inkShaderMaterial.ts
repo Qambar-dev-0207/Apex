@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { getPerfFlags } from "./perfFlags";
 import { PAGE_H, RULE_FIRST_Y, RULE_PITCH } from "./sheetTemplate";
 
 /**
@@ -40,6 +41,9 @@ export function createInkNotebookMaterial(options: {
       uFirstRuleV: { value: firstRuleV },
       uPitchV: { value: pitchV },
       uLightDir: { value: new THREE.Vector3(0.42, 0.88, 0.42).normalize() },
+      uGrainWeight: { value: getPerfFlags().off.grain ? 0.0 : 1.0 },
+      uSketchWeight: { value: getPerfFlags().off.sketch ? 0.0 : 1.0 },
+      uInkEnable: { value: getPerfFlags().off.ink ? 0.0 : 1.0 },
       uTopAxis: {
         value: new THREE.Vector3(
           ...(options.topFaceNormal ?? ([0, 1, 0] as [number, number, number]))
@@ -85,6 +89,9 @@ export function createInkNotebookMaterial(options: {
       uniform float uFirstRuleV;
       uniform float uPitchV;
       uniform vec3 uLightDir;
+      uniform float uGrainWeight;
+      uniform float uSketchWeight;
+      uniform float uInkEnable;
       uniform vec3 uTopAxis;
       uniform vec4 uTapedLabelRect;
 
@@ -102,7 +109,7 @@ export function createInkNotebookMaterial(options: {
         float isTopFace = dot(normalize(vLocalNormal), uTopAxis);
 
         // 1. Cream archival paper base (#F4F1EA) + fine fibre tooth
-        float grain = (hash21(floor(vUv * vec2(512.0, 344.0))) - 0.5) * 0.028;
+        float grain = uGrainWeight > 0.5 ? (hash21(floor(vUv * vec2(512.0, 344.0))) - 0.5) * 0.028 : 0.0;
         vec3 paper = vec3(0.957, 0.945, 0.918) + vec3(grain);
 
         // 2. Crisp horizontal ruled lines matched identically to RULE_FIRST_Y / RULE_PITCH
@@ -142,7 +149,7 @@ export function createInkNotebookMaterial(options: {
         vec2 inkUv = vec2(vUv.x, 1.0 - vUv.y);
 
         // 4. Composite Ink Stain Decals (grow in cleanly via uStainReveal 0..1)
-        if (uHasStain > 0.5 && uStainReveal > 0.005 && isTopFace > 0.55) {
+        if (uInkEnable > 0.5 && uHasStain > 0.5 && uStainReveal > 0.005 && isTopFace > 0.55) {
           vec2 stain = texture2D(uStainTex, inkUv).rg;
           float stCov = stain.r * smoothstep(0.0, 1.0, uStainReveal);
           float stDense = mix(0.75, 1.25, stain.g);
@@ -151,7 +158,7 @@ export function createInkNotebookMaterial(options: {
         }
 
         // 5. Composite Baked Organic Ink Text & Pen Marks (multiply blend over paper rules!)
-        if (uHasInk > 0.5 && isTopFace > 0.55) {
+        if (uInkEnable > 0.5 && uHasInk > 0.5 && isTopFace > 0.55) {
           vec2 ink = texture2D(uInkTex, inkUv).rg;
           float cov = ink.r;
           if (cov > 0.005) {
@@ -167,7 +174,7 @@ export function createInkNotebookMaterial(options: {
 
         // 6. Subtle directional side-face paper hatching
         float ndl = dot(normalize(vNormal), normalize(uLightDir));
-        if (ndl < 0.42) {
+        if (uSketchWeight > 0.5 && ndl < 0.42) {
           float h = step(0.84, fract((gl_FragCoord.x + gl_FragCoord.y) * 0.16));
           col = mix(col, vec3(0.08, 0.10, 0.15), h * 0.12);
         }

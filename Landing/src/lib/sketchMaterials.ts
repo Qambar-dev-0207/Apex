@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { getPerfFlags } from "./perfFlags";
 
 const NOISE_GLSL = /* glsl */ `
 float hash21(vec2 p) {
@@ -50,6 +51,8 @@ export function createSketchPaperMaterial(options?: {
       uBleedOrigin: { value: new THREE.Vector2(0.52, 0.0) },
       uBleedEnabled: { value: options?.bleedEnabled ? 1.0 : 0.0 },
       uStepTime: { value: 0 },
+      uGrainWeight: { value: getPerfFlags().off.grain ? 0.0 : 1.0 },
+      uSketchWeight: { value: getPerfFlags().off.sketch ? 0.0 : 1.0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vNormal;
@@ -73,6 +76,8 @@ export function createSketchPaperMaterial(options?: {
       uniform vec2 uBleedOrigin;
       uniform float uBleedEnabled;
       uniform float uStepTime;
+      uniform float uGrainWeight;
+      uniform float uSketchWeight;
 
       varying vec3 vNormal;
       varying vec3 vLocalPos;
@@ -82,18 +87,20 @@ export function createSketchPaperMaterial(options?: {
 
       void main() {
         // Fine tooth paper grain (high-frequency subtle cream fiber variation)
-        float grain = vnoise(vLocalPos.xz * 26.0) * 0.04 - 0.02;
+        float grain = uGrainWeight > 0.5 ? (vnoise(vLocalPos.xz * 26.0) * 0.04 - 0.02) : 0.0;
         vec3 col = uPaperColor + vec3(grain);
 
         // Directional flat toon light + procedural diagonal ballpoint hatch in shadow
         float ndl = dot(normalize(vNormal), normalize(uLightDir));
-        if (ndl < 0.48) {
-          float hatch1 = step(0.84, fract((gl_FragCoord.x + gl_FragCoord.y) * 0.14));
-          col = mix(col, uInkColor, hatch1 * 0.14);
-        }
-        if (ndl < 0.20) {
-          float hatch2 = step(0.84, fract((gl_FragCoord.x - gl_FragCoord.y) * 0.14));
-          col = mix(col, uInkColor, hatch2 * 0.12);
+        if (uSketchWeight > 0.5) {
+          if (ndl < 0.48) {
+            float hatch1 = step(0.84, fract((gl_FragCoord.x + gl_FragCoord.y) * 0.14));
+            col = mix(col, uInkColor, hatch1 * 0.14);
+          }
+          if (ndl < 0.20) {
+            float hatch2 = step(0.84, fract((gl_FragCoord.x - gl_FragCoord.y) * 0.14));
+            col = mix(col, uInkColor, hatch2 * 0.12);
+          }
         }
 
         // Ruled subtle notebook horizontal lines on top paper face
@@ -135,6 +142,8 @@ export function createSketchNodeMaterial(): THREE.ShaderMaterial {
       uInkColor: { value: new THREE.Color("#111111") },
       uLightDir: { value: new THREE.Vector3(0.45, 0.85, 0.45).normalize() },
       uInkFillAmount: { value: 0.0 },
+      uGrainWeight: { value: getPerfFlags().off.grain ? 0.0 : 1.0 },
+      uSketchWeight: { value: getPerfFlags().off.sketch ? 0.0 : 1.0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vNormal;
@@ -151,6 +160,8 @@ export function createSketchNodeMaterial(): THREE.ShaderMaterial {
       uniform vec3 uInkColor;
       uniform vec3 uLightDir;
       uniform float uInkFillAmount;
+      uniform float uGrainWeight;
+      uniform float uSketchWeight;
 
       varying vec3 vNormal;
       varying vec3 vLocalPos;
@@ -158,18 +169,20 @@ export function createSketchNodeMaterial(): THREE.ShaderMaterial {
       ${NOISE_GLSL}
 
       void main() {
-        float grain = vnoise(vLocalPos.xy * 24.0 + vLocalPos.z * 14.0) * 0.018;
+        float grain = uGrainWeight > 0.5 ? (vnoise(vLocalPos.xy * 24.0 + vLocalPos.z * 14.0) * 0.018) : 0.0;
         vec3 col = uFillColor + vec3(grain * (1.0 - uInkFillAmount * 0.65));
 
         float ndl = dot(normalize(vNormal), normalize(uLightDir));
         // Double ballpoint hatching on shadow faces
-        if (ndl < 0.55) {
-          float h1 = step(0.80, fract((gl_FragCoord.x + gl_FragCoord.y) * 0.16));
-          col = mix(col, uInkColor, h1 * (0.28 + 0.3 * (1.0 - uInkFillAmount)));
-        }
-        if (ndl < 0.25) {
-          float h2 = step(0.80, fract((gl_FragCoord.x - gl_FragCoord.y) * 0.16));
-          col = mix(col, uInkColor, h2 * 0.25);
+        if (uSketchWeight > 0.5) {
+          if (ndl < 0.55) {
+            float h1 = step(0.80, fract((gl_FragCoord.x + gl_FragCoord.y) * 0.16));
+            col = mix(col, uInkColor, h1 * (0.28 + 0.3 * (1.0 - uInkFillAmount)));
+          }
+          if (ndl < 0.25) {
+            float h2 = step(0.80, fract((gl_FragCoord.x - gl_FragCoord.y) * 0.16));
+            col = mix(col, uInkColor, h2 * 0.25);
+          }
         }
 
         // Highlights slightly brighter cream on black committed ink so edges read clearly
@@ -197,7 +210,7 @@ export function createWobblyInkMaterial(
       uColor: { value: new THREE.Color(colorHex) },
       uOpacity: { value: opacity },
       uStepTime: { value: 0 },
-      uWobbleAmp: { value: 0.0055 },
+      uWobbleAmp: { value: getPerfFlags().off.sketch ? 0.0 : 0.0055 },
     },
     vertexShader: /* glsl */ `
       uniform float uStepTime;

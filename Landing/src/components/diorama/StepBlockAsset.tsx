@@ -9,6 +9,7 @@ import {
   buildTapeBadgeTexture,
 } from "../../lib/dioramaMaterials";
 import { BlockStateSkin, StepBlockSpec } from "../../lib/dioramaWorld";
+import { getPerfFlags } from "../../lib/perfFlags";
 import { PaperBoxEdges, PaperPlaneEdges } from "./PaperPrimitives";
 import { InkBurstVfx, PaperDustVfx } from "./DioramaVfx";
 
@@ -154,15 +155,17 @@ export function StepBlockAsset({
   return (
     <group position={position} rotation={rotation} scale={scale}>
       {/* Consistent tinted directional hatched contact shadow on desk */}
-      <mesh position={[0.06, 0.005, 0.07]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[1.08, 0.78]} />
-        <meshBasicMaterial
-          color="#CFC7B4"
-          transparent
-          opacity={isCloud && effectiveLift > 0.1 ? 0.28 : 0.62}
-          toneMapped={false}
-        />
-      </mesh>
+      {!getPerfFlags().off.shadows && (
+        <mesh position={[0.06, 0.005, 0.07]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[1.08, 0.78]} />
+          <meshBasicMaterial
+            color="#CFC7B4"
+            transparent
+            opacity={isCloud && effectiveLift > 0.1 ? 0.28 : 0.62}
+            toneMapped={false}
+          />
+        </mesh>
+      )}
 
       {/* Model Base Plate (LOCAL grounded vs CLOUD lifted tether base) */}
       {showModelBadge && (

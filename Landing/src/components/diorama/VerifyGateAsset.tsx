@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo } from "react";
 import { buildGateSignTexture } from "../../lib/dioramaMaterials";
 import { GATE_DATA } from "../../lib/dioramaWorld";
+import { getPerfFlags } from "../../lib/perfFlags";
 import { PaperBoxEdges } from "./PaperPrimitives";
 import { InkBurstVfx } from "./DioramaVfx";
 
@@ -43,10 +44,12 @@ export function VerifyGateAsset({
   return (
     <group position={position} rotation={rotation} scale={scale}>
       {/* Hatched desk shadow */}
-      <mesh position={[0.06, 0.005, 0.07]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[1.66, 0.34]} />
-        <meshBasicMaterial color="#CFC7B4" transparent opacity={0.55} toneMapped={false} />
-      </mesh>
+      {!getPerfFlags().off.shadows && (
+        <mesh position={[0.06, 0.005, 0.07]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[1.66, 0.34]} />
+          <meshBasicMaterial color="#CFC7B4" transparent opacity={0.55} toneMapped={false} />
+        </mesh>
+      )}
 
       {/* Left Post */}
       <group position={[-0.68, 0.56, 0]}>

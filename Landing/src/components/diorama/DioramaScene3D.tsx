@@ -17,6 +17,7 @@ import {
   buildPlanNoteTexture,
 } from "../../lib/dioramaMaterials";
 import { getEffectiveProgress } from "../../lib/scrollStore";
+import { getPerfFlags } from "../../lib/perfFlags";
 import { getShotState } from "../../lib/shots";
 import { getRewindBeat } from "../../lib/rewind";
 import { updateShotSync } from "../../lib/shotSyncStore";
@@ -487,10 +488,12 @@ export function DioramaScene3D() {
       {/* Desk Edge: Untouched External API Slip ("NOT SNAPSHOTTED") across Shots 05 & 06 */}
       {worldSnapshot.externalSlip.visible && (
         <group position={worldSnapshot.externalSlip.position} rotation={[0, -0.14, 0]}>
-          <mesh position={[0.03, 0.004, 0.03]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[0.76, 0.39]} />
-            <meshBasicMaterial color="#CFC7B4" transparent opacity={0.52} toneMapped={false} />
-          </mesh>
+          {!getPerfFlags().off.shadows && (
+            <mesh position={[0.03, 0.004, 0.03]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[0.76, 0.39]} />
+              <meshBasicMaterial color="#CFC7B4" transparent opacity={0.52} toneMapped={false} />
+            </mesh>
+          )}
           <mesh position={[0, 0.014, 0]}>
             <boxGeometry args={[0.72, 0.022, 0.35]} />
             <meshBasicMaterial color="#EBE5D5" toneMapped={false} />

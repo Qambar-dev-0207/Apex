@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
+import { getPerfFlags } from "../../lib/perfFlags";
 import { getEffectiveProgress, scrollStore } from "../../lib/scrollStore";
 
 export type InkBurstVariant = "fail" | "pass" | "pin";
@@ -70,7 +71,7 @@ export function InkBurstVfx({
     };
   }, [rayGeo, ringGeo]);
 
-  if (p <= 0.01) return null;
+  if (p <= 0.01 || getPerfFlags().off.ink) return null;
 
   return (
     <group position={position} scale={scale}>
@@ -163,7 +164,7 @@ export function PaperDustVfx({
     attr.needsUpdate = true;
   });
 
-  if (!active) return null;
+  if (!active || getPerfFlags().off.dust) return null;
 
   return (
     <points ref={pointsRef} geometry={geo} position={position}>

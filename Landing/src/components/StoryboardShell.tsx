@@ -3,8 +3,10 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { subscribeLoadState, updateLoadMilestone } from "../lib/loadCoordinator";
+import { getPerfFlags } from "../lib/perfFlags";
 import { publishScrollUpdate } from "../lib/scrollStore";
 import FilmSlateLoader from "./FilmSlateLoader";
+import PerfOverlay from "./PerfOverlay";
 import StoryboardHUD from "./StoryboardHUD";
 import StoryboardShots from "./StoryboardShots";
 
@@ -58,8 +60,10 @@ export default function StoryboardShell({ heroSlot }: { heroSlot: React.ReactNod
   const [hero3DReady, setHero3DReady] = useState(false);
   const [nativeScrollActive, setNativeScrollActive] = useState(false);
   const [forceFallbackHero, setForceFallbackHero] = useState(false);
+  const [perfFlags, setPerfFlags] = useState(() => getPerfFlags());
 
-  const isStatic = manualReduce || desktopStatic;
+  const tierZeroStatic = perfFlags.tierOverride === 0;
+  const isStatic = manualReduce || desktopStatic || tierZeroStatic;
   const hero3DActive = !isStatic && !nativeScrollActive && !forceFallbackHero && mounted3D && hero3DReady;
 
   useEffect(() => {
@@ -70,15 +74,18 @@ export default function StoryboardShell({ heroSlot }: { heroSlot: React.ReactNod
 
   useEffect(() => {
     const evaluate = () => {
+      const flags = getPerfFlags();
+      setPerfFlags(flags);
+
       const mobileViewport = window.innerWidth < 768;
-      if (mobileViewport) {
+      if (mobileViewport && (flags.tierOverride === null || flags.tierOverride === 0)) {
         // Mobile already boots into CSS static fallback from frame 0; avoid forcing a full-tree re-render on mount
         setNativeScrollActive(true);
         setMounted3D(false);
         return;
       }
 
-      const autoFallback = detectAutoStatic();
+      const autoFallback = flags.tierOverride === 0 ? true : flags.tierOverride !== null ? false : detectAutoStatic();
       setDesktopStatic(autoFallback);
       const shouldStatic = manualReduce || autoFallback;
       setNativeScrollActive(shouldStatic);
@@ -152,15 +159,20 @@ export default function StoryboardShell({ heroSlot }: { heroSlot: React.ReactNod
               updateLoadMilestone({ heroReady: true });
             }}
           />
-          <PenNibCursor />
+          {!perfFlags.off.pen && <PenNibCursor />}
         </>
       )}
 
       {/* Persistent Minimal Storyboard HUD */}
-      <StoryboardHUD
-        reduceEffects={isStatic}
-        onToggleReduceEffects={handleToggleReduceEffects}
-      />
+      {!perfFlags.off.hud && (
+        <StoryboardHUD
+          reduceEffects={isStatic}
+          onToggleReduceEffects={handleToggleReduceEffects}
+        />
+      )}
+
+      {/* ?perf=1 Live Performance & GPU Telemetry Overlay */}
+      <PerfOverlay />
 
       {/* Master Storyboard Runway (960vh desktop 3D / vertical static panels on fallback) */}
       <main

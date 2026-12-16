@@ -5,6 +5,8 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
 import { updateLoadMilestone } from "../lib/loadCoordinator";
+import { getPerfFlags, perfRuntime } from "../lib/perfFlags";
+import { inkVramTracker } from "../lib/inkPipeline";
 import { getEffectiveProgress, scrollStore } from "../lib/scrollStore";
 import { getStageRect } from "../lib/stageStore";
 
@@ -209,6 +211,11 @@ function CheckpointStackWorld({
   const penRef = useRef<THREE.Group>(null);
   const penBandMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const fpsAccumRef = useRef({ frames: 0, time: 0, lastFps: 60 });
+  const cpuRingRef = useRef(new Float32Array(64));
+  const cpuRingIdxRef = useRef(0);
+  const cpuRingCountRef = useRef(0);
+  const lastTexCountRef = useRef(-1);
+  const estTexMbRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -240,40 +247,9 @@ function CheckpointStackWorld({
   ]);
 
   useFrame((state, delta) => {
+    const cpuT0 = performance.now();
     const camera = state.camera;
     const dt = Math.min(delta, 0.05);
-    fpsAccumRef.current.frames += 1;
-    fpsAccumRef.current.time += Math.max(delta, 0.001);
-    if (fpsAccumRef.current.time >= 0.5) {
-      const fpsVal = Math.round(fpsAccumRef.current.frames / fpsAccumRef.current.time);
-      fpsAccumRef.current.lastFps = fpsVal;
-      fpsAccumRef.current.frames = 0;
-      fpsAccumRef.current.time = 0;
-      const perfMem = (
-        performance as unknown as { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }
-      ).memory;
-      (
-        window as unknown as {
-          __APEX_PERF_METRICS__?: {
-            fps: number;
-            dpr: number;
-            geometries: number;
-            textures: number;
-            calls: number;
-            triangles: number;
-            usedJSHeapMB: number | null;
-          };
-        }
-      ).__APEX_PERF_METRICS__ = {
-        fps: fpsVal,
-        dpr: Number(state.gl.getPixelRatio().toFixed(2)),
-        geometries: state.gl.info.memory.geometries,
-        textures: state.gl.info.memory.textures,
-        calls: state.gl.info.render.calls,
-        triangles: state.gl.info.render.triangles,
-        usedJSHeapMB: perfMem ? Number((perfMem.usedJSHeapSize / (1024 * 1024)).toFixed(2)) : null,
-      };
-    }
     const p = getEffectiveProgress();
     const s = getShotState(p);
     const { activeIndex, localProgress, easedProgress } = s;
@@ -309,56 +285,60 @@ function CheckpointStackWorld({
     }
 
     if (penRef.current) {
-      const jitterX = Math.sin(steppedTime * 11.3) * 0.006;
-      const jitterY = Math.cos(steppedTime * 13.7) * 0.005;
-
-      if (activeIndex === 0) {
-        if (heroSheetRuntime.underlineActive) {
-          // Momentarily glide nib to draw the red underline stroke under "Undoes", then park right
-          const uT = heroSheetRuntime.underlineProgress;
-          const xDraw = lerpNum(-1.34, -1.34 + heroSheetRuntime.undoesWidth, uT);
-          penRef.current.position.set(xDraw + jitterX, 0.25 + jitterY, -0.25);
-        } else {
-          // Rest pen cleanly to the right of the sheet (outside sheet text/controls bounds)
-          const moveT = clamp01((localProgress - 0.55) / 0.45);
-          penRef.current.position.set(
-            lerpNum(2.08, 1.38, moveT) + jitterX,
-            lerpNum(0.26, 0.34, moveT) + jitterY,
-            lerpNum(0.18, 0.08, moveT)
-          );
-        }
-        penRef.current.visible = true;
-      } else if (activeIndex === 1) {
-        // Tuck pen cleanly out of Anatomy Beat callouts, then track plan folding
-        penRef.current.position.set(
-          localProgress < 0.36 ? -1.45 + jitterX : lerpNum(-1.05, 1.05, clamp01((localProgress - 0.36) / 0.55)) + jitterX,
-          0.62 + jitterY,
-          0.62
-        );
-        penRef.current.visible = localProgress >= 0.36;
-      } else if (activeIndex === 2) {
-        penRef.current.position.set(1.38 + jitterX, 0.32 + jitterY, 0.58);
-        penRef.current.visible = true;
-      } else if (activeIndex === 3) {
-        // Track pen nib directly onto FileTile src/calc.py lines ([0.42, 0, 0.68]) while Step 3 executes
-        const writingU = clamp01((localProgress - 0.48) / 0.32);
-        const isWriting = localProgress >= 0.46 && localProgress <= 0.84;
-        const penX = isWriting ? lerpNum(0.16, 0.60, writingU) : 1.32;
-        const penZ = isWriting ? (writingU < 0.5 ? 0.62 : 0.72) : 0.72;
-        const penY = isWriting ? 0.24 : 0.36;
-        penRef.current.position.set(penX + jitterX, penY + jitterY, penZ);
-        penRef.current.visible = true;
-      } else if (activeIndex === 4) {
-        // Shot 05 failure: park pen right of src/calc.py so REJECTED & SyntaxError line 2 stay clear
-        penRef.current.position.set(0.92 + jitterX, 0.34 + jitterY, 0.88);
-        penRef.current.visible = true;
-      } else if (activeIndex === 5 && shot06Enabled) {
-        // Shot 06 restore: pen draws final verification tick on restored Block 4 (4. Verify)
-        penRef.current.position.set(0.58 + jitterX, 0.36 + jitterY, 0.08);
-        penRef.current.visible = localProgress >= 0.72;
+      if (getPerfFlags().off.pen) {
+        penRef.current.visible = false;
       } else {
-        penRef.current.position.set(1.45 + jitterX, 0.25, 0.78);
-        penRef.current.visible = activeIndex < 6;
+        const jitterX = Math.sin(steppedTime * 11.3) * 0.006;
+        const jitterY = Math.cos(steppedTime * 13.7) * 0.005;
+
+        if (activeIndex === 0) {
+          if (heroSheetRuntime.underlineActive) {
+            // Momentarily glide nib to draw the red underline stroke under "Undoes", then park right
+            const uT = heroSheetRuntime.underlineProgress;
+            const xDraw = lerpNum(-1.34, -1.34 + heroSheetRuntime.undoesWidth, uT);
+            penRef.current.position.set(xDraw + jitterX, 0.25 + jitterY, -0.25);
+          } else {
+            // Rest pen cleanly to the right of the sheet (outside sheet text/controls bounds)
+            const moveT = clamp01((localProgress - 0.55) / 0.45);
+            penRef.current.position.set(
+              lerpNum(2.08, 1.38, moveT) + jitterX,
+              lerpNum(0.26, 0.34, moveT) + jitterY,
+              lerpNum(0.18, 0.08, moveT)
+            );
+          }
+          penRef.current.visible = true;
+        } else if (activeIndex === 1) {
+          // Tuck pen cleanly out of Anatomy Beat callouts, then track plan folding
+          penRef.current.position.set(
+            localProgress < 0.36 ? -1.45 + jitterX : lerpNum(-1.05, 1.05, clamp01((localProgress - 0.36) / 0.55)) + jitterX,
+            0.62 + jitterY,
+            0.62
+          );
+          penRef.current.visible = localProgress >= 0.36;
+        } else if (activeIndex === 2) {
+          penRef.current.position.set(1.38 + jitterX, 0.32 + jitterY, 0.58);
+          penRef.current.visible = true;
+        } else if (activeIndex === 3) {
+          // Track pen nib directly onto FileTile src/calc.py lines ([0.42, 0, 0.68]) while Step 3 executes
+          const writingU = clamp01((localProgress - 0.48) / 0.32);
+          const isWriting = localProgress >= 0.46 && localProgress <= 0.84;
+          const penX = isWriting ? lerpNum(0.16, 0.6, writingU) : 1.32;
+          const penZ = isWriting ? (writingU < 0.5 ? 0.62 : 0.72) : 0.72;
+          const penY = isWriting ? 0.24 : 0.36;
+          penRef.current.position.set(penX + jitterX, penY + jitterY, penZ);
+          penRef.current.visible = true;
+        } else if (activeIndex === 4) {
+          // Shot 05 failure: park pen right of src/calc.py so REJECTED & SyntaxError line 2 stay clear
+          penRef.current.position.set(0.92 + jitterX, 0.34 + jitterY, 0.88);
+          penRef.current.visible = true;
+        } else if (activeIndex === 5 && shot06Enabled) {
+          // Shot 06 restore: pen draws final verification tick on restored Block 4 (4. Verify)
+          penRef.current.position.set(0.58 + jitterX, 0.36 + jitterY, 0.08);
+          penRef.current.visible = localProgress >= 0.72;
+        } else {
+          penRef.current.position.set(1.45 + jitterX, 0.25, 0.78);
+          penRef.current.visible = activeIndex < 6;
+        }
       }
     }
 
@@ -864,6 +844,88 @@ function CheckpointStackWorld({
       }
       lastLoggedOverlapRef.current = anyOverlap;
     }
+
+    // --- 4. Performance & Camera Telemetry Recording (Zero Allocations) ---
+    const cpuFrameMs = performance.now() - cpuT0;
+    const ring = cpuRingRef.current;
+    ring[cpuRingIdxRef.current] = cpuFrameMs;
+    cpuRingIdxRef.current = (cpuRingIdxRef.current + 1) & 63;
+    if (cpuRingCountRef.current < 64) cpuRingCountRef.current += 1;
+
+    perfRuntime.cameraYaw = fCur.yaw;
+    perfRuntime.cameraPitch = fCur.pitch;
+    perfRuntime.cameraDist = solved.distance;
+
+    (
+      window as unknown as {
+        __APEX_CAMERA_STATE__?: { p: number; yaw: number; pitch: number; dist: number };
+      }
+    ).__APEX_CAMERA_STATE__ = {
+      p,
+      yaw: fCur.yaw,
+      pitch: fCur.pitch,
+      dist: solved.distance,
+    };
+
+    fpsAccumRef.current.frames += 1;
+    fpsAccumRef.current.time += Math.max(delta, 0.001);
+    if (fpsAccumRef.current.time >= 0.35) {
+      const fpsVal = Math.round(fpsAccumRef.current.frames / fpsAccumRef.current.time);
+      fpsAccumRef.current.lastFps = fpsVal;
+      fpsAccumRef.current.frames = 0;
+      fpsAccumRef.current.time = 0;
+
+      const sampleCnt = cpuRingCountRef.current;
+      const sorted = Array.from(ring.subarray(0, sampleCnt)).sort((a, b) => a - b);
+      const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? cpuFrameMs;
+
+      const texCount = state.gl.info.memory.textures;
+      if (texCount !== lastTexCountRef.current) {
+        lastTexCountRef.current = texCount;
+        const seen = new Set<THREE.Texture>();
+        let bytes = inkVramTracker.getTotalBytes();
+        state.scene.traverse((obj) => {
+          const mat = (obj as THREE.Mesh).material;
+          if (!mat) return;
+          const mats = Array.isArray(mat) ? mat : [mat];
+          for (const m of mats) {
+            const bm = m as THREE.MeshBasicMaterial;
+            if (bm.map && !seen.has(bm.map)) {
+              seen.add(bm.map);
+              const img = bm.map.image as { width?: number; height?: number } | undefined;
+              const w = img?.width ?? 256;
+              const h = img?.height ?? 256;
+              bytes += w * h * 4 * (bm.map.generateMipmaps ? 1.33 : 1.0);
+            }
+          }
+        });
+        estTexMbRef.current = Number((bytes / (1024 * 1024)).toFixed(2));
+      }
+
+      const perfMem = (
+        performance as unknown as { memory?: { usedJSHeapSize: number } }
+      ).memory;
+      const usedJSHeapMB = perfMem
+        ? Number((perfMem.usedJSHeapSize / (1024 * 1024)).toFixed(2))
+        : null;
+
+      perfRuntime.fps = fpsVal;
+      perfRuntime.cpuFrameMs = Number(cpuFrameMs.toFixed(2));
+      perfRuntime.cpuP95Ms = Number(p95.toFixed(2));
+      perfRuntime.dpr = Number(state.gl.getPixelRatio().toFixed(2));
+      perfRuntime.geometries = state.gl.info.memory.geometries;
+      perfRuntime.textures = texCount;
+      perfRuntime.calls = state.gl.info.render.calls;
+      perfRuntime.triangles = state.gl.info.render.triangles;
+      perfRuntime.estTextureMB = estTexMbRef.current;
+      perfRuntime.usedJSHeapMB = usedJSHeapMB;
+
+      (
+        window as unknown as {
+          __APEX_PERF_METRICS__?: typeof perfRuntime;
+        }
+      ).__APEX_PERF_METRICS__ = { ...perfRuntime };
+    }
   });
 
   return (
@@ -1012,6 +1074,16 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
     camera: THREE.Camera;
   }) => {
     updateLoadMilestone({ chunkLoaded: true });
+
+    try {
+      const ctx = gl.getContext();
+      const ext = ctx.getExtension("WEBGL_debug_renderer_info");
+      const vendor = String(ext ? ctx.getParameter(ext.UNMASKED_VENDOR_WEBGL) : ctx.getParameter(ctx.VENDOR));
+      const renderer = String(ext ? ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ctx.getParameter(ctx.RENDERER));
+      perfRuntime.vendor = vendor;
+      perfRuntime.renderer = renderer;
+      perfRuntime.isSoftwareRenderer = /swiftshader|llvmpipe|software/i.test(renderer);
+    } catch {}
 
     try {
       if (typeof gl.compileAsync === "function") {

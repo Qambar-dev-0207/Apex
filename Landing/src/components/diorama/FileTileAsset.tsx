@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo } from "react";
 import { buildFileTileTexture } from "../../lib/dioramaMaterials";
+import { getPerfFlags } from "../../lib/perfFlags";
 import { PaperBoxEdges } from "./PaperPrimitives";
 
 export interface FileTileAssetProps {
@@ -42,10 +43,12 @@ export function FileTileAsset({
   return (
     <group position={position} rotation={rotation} scale={scale}>
       {/* Contact shadow */}
-      <mesh position={[0.06, 0.004, 0.07]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[1.56, 1.02]} />
-        <meshBasicMaterial color="#CFC7B4" transparent opacity={0.6} toneMapped={false} />
-      </mesh>
+      {!getPerfFlags().off.shadows && (
+        <mesh position={[0.06, 0.004, 0.07]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[1.56, 1.02]} />
+          <meshBasicMaterial color="#CFC7B4" transparent opacity={0.6} toneMapped={false} />
+        </mesh>
+      )}
 
       {/* Thick Paper Stock Tile */}
       <group position={[0, 0.028, 0]}>

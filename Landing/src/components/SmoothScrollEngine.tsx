@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { ReactLenis, useLenis } from "lenis/react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { getPerfFlags } from "../lib/perfFlags";
 import { publishScrollUpdate, scrollStore } from "../lib/scrollStore";
 import { getLoadState, subscribeLoadState } from "../lib/loadCoordinator";
 
@@ -69,11 +70,39 @@ function LenisGsapBridge({ runwayId }: { runwayId: string }) {
   return null;
 }
 
+function NativeScrollBridge({ runwayId }: { runwayId: string }) {
+  useEffect(() => {
+    scrollStore.lenis = null;
+    const el = document.getElementById(runwayId);
+    if (!el) return;
+
+    const trigger = ScrollTrigger.create({
+      trigger: el,
+      start: "top top",
+      end: "bottom bottom",
+      scrub: true,
+      onUpdate: (self) => {
+        publishScrollUpdate(self.progress, self.getVelocity());
+      },
+    });
+    ScrollTrigger.refresh();
+    return () => {
+      trigger.kill();
+    };
+  }, [runwayId]);
+
+  return null;
+}
+
 export default function SmoothScrollEngine({
   runwayId = "storyboard-runway",
 }: {
   runwayId?: string;
 }) {
+  if (getPerfFlags().off.lenis) {
+    return <NativeScrollBridge runwayId={runwayId} />;
+  }
+
   return (
     <ReactLenis
       root
