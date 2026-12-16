@@ -3,7 +3,8 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { getPerfFlags } from "../../lib/perfFlags";
+import { getMotionMode } from "../../lib/motionMode";
+import { getPerfFlags, perfRuntime } from "../../lib/perfFlags";
 import { getEffectiveProgress, scrollStore } from "../../lib/scrollStore";
 import { SEMANTIC_TOKENS } from "../../lib/tokens";
 
@@ -150,7 +151,15 @@ export function PaperDustVfx({
   useEffect(() => () => geo.dispose(), [geo]);
 
   useFrame(({ clock }) => {
-    if (!active || !pointsRef.current) return;
+    if (
+      !active ||
+      !pointsRef.current ||
+      perfRuntime.activeTier <= 1 ||
+      perfRuntime.isMobileTiered ||
+      getMotionMode().calmMotion
+    ) {
+      return;
+    }
     // Quantized 10fps stop-motion step so motion matches hand-drawn line boil; pure-p during debug scrubbing
     const rawT =
       scrollStore.debugOverride !== null ? getEffectiveProgress() * 24 : clock.getElapsedTime();
@@ -170,7 +179,15 @@ export function PaperDustVfx({
     attr.needsUpdate = true;
   });
 
-  if (!active || getPerfFlags().off.dust) return null;
+  if (
+    !active ||
+    getPerfFlags().off.dust ||
+    perfRuntime.activeTier <= 1 ||
+    perfRuntime.isMobileTiered ||
+    getMotionMode().calmMotion
+  ) {
+    return null;
+  }
 
   return (
     <points ref={pointsRef} geometry={geo} position={position}>

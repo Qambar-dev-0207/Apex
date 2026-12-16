@@ -23,6 +23,7 @@ export interface ShotSpec {
   code: string;
   title: string;
   vh: number;
+  mobileVh: number;
   stage: ShotStagePlacement;
   start: number;
   end: number;
@@ -34,7 +35,9 @@ export interface ShotSpec {
   ease: ShotEaseName;
   semantic: InkSemanticState;
   headline: string;
+  mobileHeadline: string;
   subline: string;
+  mobileSubline: string;
   marginNote: string;
   meta: string;
   /** Optional kicker printed cleanly above the shot headline */
@@ -55,6 +58,7 @@ export const SHOT_NAV_ITEMS = [
 ] as const;
 
 export const TOTAL_RUNWAY_VH = 960;
+export const TOTAL_MOBILE_RUNWAY_SVH = 520;
 
 type RawShotDef = Omit<ShotSpec, "index" | "start" | "end">;
 
@@ -64,6 +68,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "01",
     title: "COLD OPEN",
     vh: 100,
+    mobileVh: 65,
     stage: "right",
     cameraMoveLabel: "SLOW PUSH — ESTABLISH",
     framingStart: {
@@ -92,8 +97,11 @@ const RAW_SHOTS: RawShotDef[] = [
     semantic: "committed",
     kicker: "A local-first harness for AI agents.",
     headline: "Checks its work. Undoes its mistakes.",
+    mobileHeadline: "Checks its work. Undoes its mistakes.",
     subline:
       "APEX is a harness for AI agents. It plans a task as a graph, snapshots before edits, and restores clean files on failure.",
+    mobileSubline:
+      "APEX is a harness for AI agents. Plans graphs, snapshots edits, restores clean files.",
     marginNote: "shot 01 — unsupervised AI agent writes freely",
     meta: "LOCAL-FIRST PYTHON // 3.10+ // MIT",
   },
@@ -102,6 +110,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "02",
     title: "PLAN",
     vh: 120,
+    mobileVh: 60,
     stage: "right",
     navId: "how-it-works",
     navLabel: "How it works",
@@ -132,8 +141,10 @@ const RAW_SHOTS: RawShotDef[] = [
     semantic: "planned",
     kicker: "AGENTHARNESS // AUTONOMOUS TOOL LOOP",
     headline: "Every goal compiles into a dependency graph.",
+    mobileHeadline: "Goal compiles into a dependency graph.",
     subline:
       "Five ordered nodes lock before a single byte on disk is touched.",
+    mobileSubline: "Five nodes lock before disk is touched.",
     marginNote: "dashed pencil = planned / unverified",
     meta: "DAG PLANNER // 5 ORDERED NODES",
   },
@@ -142,6 +153,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "03",
     title: "SNAPSHOT",
     vh: 120,
+    mobileVh: 60,
     stage: "left",
     cameraMoveLabel: "ORBIT LEFT 2s",
     framingStart: {
@@ -169,8 +181,10 @@ const RAW_SHOTS: RawShotDef[] = [
     ease: "outCubic",
     semantic: "committed",
     headline: "Snapshot first, edit second.",
+    mobileHeadline: "Snapshot first, edit second.",
     subline:
       "AgentHarness copies touched files to backups/harness_<ts>/ before mutating disk.",
+    mobileSubline: "Copies touched files to backups/harness_<ts>/ before writing.",
     marginNote: "shutil.copy2() pre-write guard",
     meta: "BACKUPS/HARNESS_<TS>/ // PRE-WRITE COPY",
   },
@@ -179,6 +193,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "04",
     title: "RUN",
     vh: 120,
+    mobileVh: 65,
     stage: "right",
     navId: "models",
     navLabel: "Models & Data",
@@ -208,8 +223,10 @@ const RAW_SHOTS: RawShotDef[] = [
     ease: "inOutCubic",
     semantic: "committed",
     headline: "Local tools run on disk. Cloud models tether above.",
+    mobileHeadline: "Local on disk. Cloud tethered above.",
     subline:
       "Router sends planning to Gemini and edits to Groq while checkpoints stay on your drive.",
+    mobileSubline: "Plans on Gemini, edits on Groq; checkpoints stay local.",
     marginNote: "black solid = verified & committed",
     meta: "ROUTER // LOCAL DESK VS CLOUD TETHER",
   },
@@ -218,6 +235,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "05",
     title: "FAILURE",
     vh: 80,
+    mobileVh: 55,
     stage: "left",
     cameraMoveLabel: "PUNCH IN (2F SHAKE)",
     framingStart: {
@@ -247,8 +265,11 @@ const RAW_SHOTS: RawShotDef[] = [
     ease: "outExpo",
     semantic: "failed",
     headline: "Verification fails. Commit blocked.",
+    mobileHeadline: "Verify fails. Commit blocked.",
     subline:
       "AgentHarness._verify() catches SyntaxError and locks done() before broken code persists.",
+    mobileSubline:
+      "AgentHarness._verify() catches SyntaxError and locks done().",
     marginNote: "_last_verify_failed=True // exit blocked",
     meta: "AST.PARSE + JSON.LOAD // EXIT LOCKED",
   },
@@ -257,6 +278,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "06",
     title: "REWIND",
     vh: 200,
+    mobileVh: 70,
     stage: "right",
     navId: "recovery",
     navLabel: "Recovery",
@@ -286,7 +308,9 @@ const RAW_SHOTS: RawShotDef[] = [
     ease: "inOutCubic",
     semantic: "restored",
     headline: REWIND_HEADLINE,
+    mobileHeadline: "Scrub to rewind to the clean file.",
     subline: REWIND_SUBLINE,
+    mobileSubline: "shutil.copy2() restores SNAP 03 cleanly.",
     marginNote: REWIND_MARGIN_NOTE,
     meta: "SHUTIL.COPY2 RESTORE // ROLLBACK GATE",
   },
@@ -295,6 +319,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "07",
     title: "EVIDENCE",
     vh: 120,
+    mobileVh: 80,
     stage: "right",
     navId: "evidence",
     navLabel: "Evidence",
@@ -324,8 +349,10 @@ const RAW_SHOTS: RawShotDef[] = [
     ease: "outCubic",
     semantic: "committed",
     headline: "Self-authored suite timings on Windows 11.",
+    mobileHeadline: "Self-authored Windows 11 timings.",
     subline:
       "Every notebook sheet cites its exact sample count and caveats from docs/EVALUATIONS.md.",
+    mobileSubline: "Every sheet cites exact sample counts and caveats from docs/EVALUATIONS.md.",
     marginNote: "five measurements — zero synthetic logos",
     meta: "PYTHON 3.13 // SCRATCH/EVAL_RESULTS.JSON",
   },
@@ -334,6 +361,7 @@ const RAW_SHOTS: RawShotDef[] = [
     code: "08",
     title: "END CARD",
     vh: 100,
+    mobileVh: 65,
     stage: "right",
     navId: "get-started",
     navLabel: "Get started",
@@ -363,25 +391,51 @@ const RAW_SHOTS: RawShotDef[] = [
     ease: "outCubic",
     semantic: "committed",
     headline: "Run APEX locally.",
+    mobileHeadline: "Run APEX locally.",
     subline:
       "Python 3.10+ required; Redis is optional and falls back automatically to local JSON.",
+    mobileSubline: "Python 3.10+ required. Redis optional; falls back to local JSON.",
     marginNote: "clean desk — ready for TUI launch",
     meta: "END REEL // MIT LICENSE // PYTHON 3.10+",
   },
 ];
 
 let cumulativeVh = 0;
-export const SHOTS: ShotSpec[] = RAW_SHOTS.map((raw, index) => {
+let cumulativeMobileVh = 0;
+export const SHOTS: (ShotSpec & { mobileStart: number; mobileEnd: number })[] = RAW_SHOTS.map((raw, index) => {
   const start = cumulativeVh / TOTAL_RUNWAY_VH;
   cumulativeVh += raw.vh;
   const end = cumulativeVh / TOTAL_RUNWAY_VH;
+
+  const mobileStart = cumulativeMobileVh / TOTAL_MOBILE_RUNWAY_SVH;
+  cumulativeMobileVh += raw.mobileVh;
+  const mobileEnd = cumulativeMobileVh / TOTAL_MOBILE_RUNWAY_SVH;
   return {
     ...raw,
     index,
     start,
     end,
+    mobileStart,
+    mobileEnd,
   };
 });
+
+/**
+ * Maps a raw [0..1] portrait scroll fraction (window.scrollY / maxScrollY) proportionally onto
+ * canonical SHOTS[i].start..end so 520svh portrait runway aligns 1:1 with the 8 storyboard shots.
+ */
+export function mapPortraitFractionToCanonical(rawScrollFraction: number): number {
+  const pMob = clamp01(rawScrollFraction);
+  for (let i = 0; i < SHOTS.length; i++) {
+    const s = SHOTS[i];
+    if (pMob <= s.mobileEnd || i === SHOTS.length - 1) {
+      const spanMob = Math.max(0.0001, s.mobileEnd - s.mobileStart);
+      const local = clamp01((pMob - s.mobileStart) / spanMob);
+      return clamp01(s.start + local * (s.end - s.start));
+    }
+  }
+  return 1;
+}
 
 export function clamp01(value: number): number {
   if (value <= 0) return 0;
@@ -425,7 +479,7 @@ export interface EvaluatedShotState {
   shakeOffset: [number, number, number];
 }
 
-export function getShotState(rawProgress: number): EvaluatedShotState {
+export function getShotState(rawProgress: number, calmMotion = false): EvaluatedShotState {
   const progress = clamp01(rawProgress);
 
   let activeIndex = SHOTS.length - 1;
@@ -439,12 +493,18 @@ export function getShotState(rawProgress: number): EvaluatedShotState {
   const shot = SHOTS[activeIndex];
   const span = Math.max(0.0001, shot.end - shot.start);
   const localProgress = clamp01((progress - shot.start) / span);
-  const easedProgress = applyShotEase(localProgress, shot.ease);
+  const easedProgress = calmMotion
+    ? clamp01(localProgress * 1.15)
+    : applyShotEase(localProgress, shot.ease);
 
-  const framing = interpolateFraming(shot.framingStart, shot.framingEnd, easedProgress);
+  const framing = interpolateFraming(
+    shot.framingStart,
+    shot.framingEnd,
+    calmMotion ? 0.5 + (easedProgress - 0.5) * 0.5 : easedProgress
+  );
   const subjectYawY =
     activeIndex === 0
-      ? lerpScalar(-0.1047, 0, clamp01((localProgress - 0.38) / 0.52))
+      ? lerpScalar(-0.1047, 0, clamp01((localProgress - 0.38) / 0.52)) * (calmMotion ? 0.5 : 1)
       : 0;
 
   // Pure function letterbox for Shot 05 smash cut, opening cleanly in Shot 06
@@ -455,9 +515,9 @@ export function getShotState(rawProgress: number): EvaluatedShotState {
     letterboxRatio = clamp01(1 - localProgress * 3.0);
   }
 
-  // Deterministic 2-frame camera shake strictly keyed at the start of Shot 05 (p05 in [0, 0.14])
+  // Deterministic 2-frame camera shake strictly keyed at the start of Shot 05 (disabled under Calm Motion)
   const shakeOffset: [number, number, number] = [0, 0, 0];
-  if (activeIndex === 4 && localProgress > 0.005 && localProgress < 0.15) {
+  if (!calmMotion && activeIndex === 4 && localProgress > 0.005 && localProgress < 0.15) {
     const decay = 1 - localProgress / 0.15;
     const wave = Math.sin(localProgress * 160);
     shakeOffset[0] = wave * 0.14 * decay;

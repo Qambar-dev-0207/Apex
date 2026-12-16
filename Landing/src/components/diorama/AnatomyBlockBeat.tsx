@@ -18,6 +18,7 @@ export interface AnatomyBlockBeatProps {
   explode: number;
   labelOpacity: number;
   position?: [number, number, number];
+  rotation?: [number, number, number];
   groupRef?: React.RefObject<THREE.Group | null>;
 }
 
@@ -33,6 +34,7 @@ export function AnatomyBlockBeat({
   explode,
   labelOpacity,
   position = [-0.34, 0.06, 0.06],
+  rotation = [0, 0, 0],
   groupRef,
 }: AnatomyBlockBeatProps) {
   const internalRef = useRef<THREE.Group>(null);
@@ -72,7 +74,7 @@ export function AnatomyBlockBeat({
   const op = Math.max(0, Math.min(1, labelOpacity));
 
   return (
-    <group ref={rootRef} position={position} scale={0.86}>
+    <group ref={rootRef} position={position} rotation={rotation} scale={0.86}>
       {/* Layer 1 (Top): STEP ("1. Inspect" fold tile) */}
       <group position={[0, 0.24 + LAYER_OFFSETS[0] * ex, 0]}>
         <mesh>

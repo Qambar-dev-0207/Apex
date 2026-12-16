@@ -9,6 +9,7 @@ import {
   updateLoadMilestone,
 } from "../lib/loadCoordinator";
 import { penAudio } from "../lib/penAudio";
+import { useMotionMode } from "../lib/motionMode";
 import { scrollStore } from "../lib/scrollStore";
 
 interface StrokeDef {
@@ -63,13 +64,10 @@ function easeInOutSine(t: number): number {
 
 const SEEN_KEY = "apex_slate_seen";
 
-interface FilmSlateLoaderProps {
-  isStaticMode: boolean;
-}
-
 type LoaderPhase = "loading" | "pen-exit" | "snap" | "turning" | "done";
 
-export default function FilmSlateLoader({ isStaticMode }: FilmSlateLoaderProps) {
+export default function FilmSlateLoader() {
+  const { calmMotion: reducedUi } = useMotionMode();
   const [phase, setPhase] = useState<LoaderPhase>("loading");
   const [percentVal, setPercentVal] = useState(0);
   const [showSkip, setShowSkip] = useState(false);
@@ -97,7 +95,7 @@ export default function FilmSlateLoader({ isStaticMode }: FilmSlateLoaderProps) 
     if (ssrNode) ssrNode.remove();
 
     try {
-      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches || isStaticMode;
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       reducedMotionRef.current = reduced;
       const seen = sessionStorage.getItem(SEEN_KEY) === "1";
       returningRef.current = seen;
@@ -109,11 +107,11 @@ export default function FilmSlateLoader({ isStaticMode }: FilmSlateLoaderProps) 
         minDurationMsRef.current = 1800;
       }
     } catch {
-      minDurationMsRef.current = isStaticMode ? 120 : 1800;
+      minDurationMsRef.current = 1800;
     }
 
     startFontAndAssetPreload();
-  }, [isStaticMode]);
+  }, []);
 
   // Lock document scroll & stop Lenis cleanly while the loader is active
   useEffect(() => {
@@ -146,8 +144,8 @@ export default function FilmSlateLoader({ isStaticMode }: FilmSlateLoaderProps) 
       sessionStorage.setItem(SEEN_KEY, "1");
     } catch {}
 
-    // Under prefers-reduced-motion, no WebGL, or Reduce effects: static slate with <= 200ms fade, no pen
-    if (reducedMotionRef.current || isStaticMode) {
+    // Automatic Calm Motion under prefers-reduced-motion: static slate with <=200ms fade, no pen
+    if (reducedMotionRef.current) {
       if (armRef.current) armRef.current.style.transform = "rotate(0deg)";
       if (counterRef.current) counterRef.current.textContent = "100";
       if (barFillRef.current) barFillRef.current.style.transform = "scaleX(1)";
@@ -204,7 +202,7 @@ export default function FilmSlateLoader({ isStaticMode }: FilmSlateLoaderProps) 
         }, 320);
       }, 84);
     }, 130);
-  }, [isStaticMode]);
+  }, []);
 
   // Allow any key or click after 1000ms to skip cleanly (and show "SKIP" hint at 2000ms)
   useEffect(() => {
@@ -269,7 +267,7 @@ export default function FilmSlateLoader({ isStaticMode }: FilmSlateLoaderProps) 
       const realProg = computeRealLoadProgress(latestState);
       const timeCreep = 0.89 * (1 - Math.exp(-elapsed / 1450));
       const allAssetsLoaded =
-        isStaticMode ||
+        reducedMotionRef.current ||
         (latestState.fontsReady &&
           latestState.chunkLoaded &&
           latestState.shadersCompiled &&
@@ -279,7 +277,7 @@ export default function FilmSlateLoader({ isStaticMode }: FilmSlateLoaderProps) 
       let targetProg: number;
       if (elapsed >= maxDur) {
         // Max 8s safety valve: force fallback hero if WebGL hasn't warmed yet and exit cleanly
-        if (!allAssetsLoaded && !isStaticMode) {
+        if (!allAssetsLoaded) {
           updateLoadMilestone({ forceFallbackHero: true });
         }
         targetProg = 1;
@@ -306,8 +304,8 @@ export default function FilmSlateLoader({ isStaticMode }: FilmSlateLoaderProps) 
         setPercentVal(pctInt);
       }
 
-      // Static slate path (reduced motion / no WebGL / Reduce effects): show pre-inked slate & exit <=200ms
-      if (reducedMotionRef.current || isStaticMode) {
+      // Calm Motion path under prefers-reduced-motion: show pre-inked slate & exit <=200ms
+      if (reducedMotionRef.current) {
         pathRefs.current.forEach((p) => {
           if (p) {
             p.style.opacity = "1";
@@ -397,7 +395,7 @@ export default function FilmSlateLoader({ isStaticMode }: FilmSlateLoaderProps) 
       cancelAnimationFrame(rafId);
       unsub();
     };
-  }, [phase, isStaticMode, finishAndExit]);
+  }, [phase, finishAndExit]);
 
   if (phase === "done") return null;
 
@@ -418,10 +416,10 @@ export default function FilmSlateLoader({ isStaticMode }: FilmSlateLoaderProps) 
         perspective: "1200px",
         transformStyle: "preserve-3d",
         transformOrigin: "left center",
-        transition: isStaticMode
+        transition: reducedUi
           ? "opacity 180ms linear"
           : "transform 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 340ms ease-out",
-        transform: isTurning && !isStaticMode ? "rotateY(-84deg) translateX(-14%)" : "none",
+        transform: isTurning && !reducedUi ? "rotateY(-84deg) translateX(-14%)" : "none",
         opacity: isTurning ? 0 : 1,
       }}
       className="film-loader-root fixed inset-0 z-[90] bg-graph-paper text-[#111111] flex flex-col items-center justify-center select-none pointer-events-auto"
@@ -476,7 +474,7 @@ export default function FilmSlateLoader({ isStaticMode }: FilmSlateLoaderProps) 
             style={{
               transformBox: "view-box",
               transformOrigin: "54px 94px",
-              transform: isStaticMode ? "rotate(0deg)" : "rotate(-20deg)",
+              transform: reducedUi ? "rotate(0deg)" : "rotate(-20deg)",
             }}
           >
             <rect
@@ -556,14 +554,14 @@ export default function FilmSlateLoader({ isStaticMode }: FilmSlateLoaderProps) 
                 d={s.d}
                 pathLength={1}
                 strokeDasharray={1}
-                strokeDashoffset={isStaticMode ? 0 : 1}
-                style={{ opacity: isStaticMode ? 1 : 0 }}
+                strokeDashoffset={reducedUi ? 0 : 1}
+                style={{ opacity: reducedUi ? 1 : 0 }}
               />
             ))}
           </g>
 
           {/* 2D SVG Fountain Pen matching the 3D scene pen (#111111 barrel, #B91C2E collar, #33373E nib anchored at (0,0)) */}
-          {!isStaticMode && (
+          {!reducedUi && (
             <g ref={penGroupRef} className="film-loader-pen" transform="translate(122, 174) rotate(24)">
               {/* Conical Nib Tip at (0,0) */}
               <polygon points="0,0 5,-16 -5,-16" fill="#33373E" stroke="#111111" strokeWidth="0.9" />

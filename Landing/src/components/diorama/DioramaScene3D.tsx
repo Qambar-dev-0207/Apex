@@ -22,6 +22,7 @@ import { getShotState } from "../../lib/shots";
 import { getRewindBeat } from "../../lib/rewind";
 import { updateShotSync } from "../../lib/shotSyncStore";
 import { penAudio } from "../../lib/penAudio";
+import { triggerHapticPulse } from "../../lib/touchFeatures";
 import { SEMANTIC_TOKENS } from "../../lib/tokens";
 import { StepBlockAsset } from "./StepBlockAsset";
 import { BackupsDrawerAsset } from "./BackupsDrawerAsset";
@@ -55,8 +56,10 @@ declare global {
  */
 export function DioramaScene3D({
   penPositionRef,
+  isPortrait = false,
 }: {
   penPositionRef: React.RefObject<THREE.Group | null>;
+  isPortrait?: boolean;
 }) {
   const { size } = useThree();
   const [worldSnapshot, setWorldSnapshot] = useState<DioramaWorldState>(() =>
@@ -142,12 +145,14 @@ export function DioramaScene3D({
         }
         lastVerifiedCountRef.current = verCount;
 
-        // Shot 05/06 gate reject slam & restore pass tick
+        // Shot 05/06 gate reject slam & restore pass tick + guarded Android haptics
         if (w.verifyGate.gateState !== lastGateStateRef.current) {
           if (w.verifyGate.gateState === "fail" && w.shotIndex === 4) {
             penAudio.playGateRejectSlam();
+            triggerHapticPulse(12);
           } else if (w.verifyGate.gateState === "pass" && w.shotIndex === 5) {
             penAudio.playGatePassTick();
+            triggerHapticPulse([10, 40, 14]);
           }
           lastGateStateRef.current = w.verifyGate.gateState;
         }
@@ -237,10 +242,15 @@ export function DioramaScene3D({
   if (!worldSnapshot.active) return null;
 
   const blockPositions = worldSnapshot.blocks.map((b) => b.position);
-  const blockScales = worldSnapshot.blocks.map((b) => b.scale);
+  const blockScaleMult = isPortrait ? 1.28 : 1;
+  const blockScales = worldSnapshot.blocks.map((b) => b.scale * blockScaleMult);
 
   return (
-    <group name="apex-diorama-world">
+    <group
+      name="apex-diorama-world"
+      rotation={[0, isPortrait ? -Math.PI / 2 : 0, 0]}
+      scale={isPortrait ? 1.22 : 1}
+    >
       {/* LAYER 1: PLAN SHEET (translucent tracing paper floating above DISK) */}
       {worldSnapshot.planSheet.visible && (
         <group position={[0, worldSnapshot.planSheet.y, -0.05]}>
@@ -266,7 +276,10 @@ export function DioramaScene3D({
 
           {/* Bottom center "disk untouched" slip pinned cleanly onto PLAN SHEET */}
           {worldSnapshot.planSheet.showUntouchedNote && (
-            <mesh position={[0.0, 0.01, 0.74]} rotation={[-Math.PI / 2, 0, -0.02]}>
+            <mesh
+              position={[0.0, 0.01, 0.74]}
+              rotation={[-Math.PI / 2, 0, isPortrait ? Math.PI / 2 - 0.02 : -0.02]}
+            >
               <planeGeometry args={[0.74, 0.22]} />
               <meshBasicMaterial map={planNoteTex} toneMapped={false} />
             </mesh>
@@ -279,6 +292,7 @@ export function DioramaScene3D({
         visible={worldSnapshot.anatomy.active}
         explode={worldSnapshot.anatomy.explode}
         labelOpacity={worldSnapshot.anatomy.labelOpacity}
+        rotation={[0, isPortrait ? Math.PI / 2 : 0, 0]}
         groupRef={anatomyGroupRef}
       />
 
@@ -294,7 +308,7 @@ export function DioramaScene3D({
           </group>
 
           {worldSnapshot.lane.activeStation === "SNAPSHOT" && (
-            <group position={[-0.02, 0.26, 0.02]}>
+            <group position={[-0.02, 0.26, 0.02]} rotation={[0, isPortrait ? Math.PI / 2 : 0, 0]}>
               <mesh position={[0, -0.14, 0]}>
                 <cylinderGeometry args={[0.014, 0.014, 0.28, 8]} />
                 <meshBasicMaterial color={SEMANTIC_TOKENS.cobalt.ink} toneMapped={false} />
@@ -312,7 +326,7 @@ export function DioramaScene3D({
           )}
 
           {worldSnapshot.lane.activeStation === "RUN" && (
-            <group position={[-1.08, 0.24, 0.06]}>
+            <group position={[-1.08, 0.24, 0.06]} rotation={[0, isPortrait ? Math.PI / 2 : 0, 0]}>
               <mesh position={[0, -0.14, 0]}>
                 <cylinderGeometry args={[0.014, 0.014, 0.28, 8]} />
                 <meshBasicMaterial color={SEMANTIC_TOKENS.cobalt.ink} toneMapped={false} />
@@ -330,7 +344,7 @@ export function DioramaScene3D({
           )}
 
           {worldSnapshot.lane.activeStation === "RESTORE" && (
-            <group position={[-0.96, 0.44, -0.06]}>
+            <group position={[-0.96, 0.44, -0.06]} rotation={[0, isPortrait ? Math.PI / 2 : 0, 0]}>
               <mesh position={[0, -0.24, 0]}>
                 <cylinderGeometry args={[0.014, 0.014, 0.48, 8]} />
                 <meshBasicMaterial color={SEMANTIC_TOKENS.cobalt.ink} toneMapped={false} />
@@ -354,15 +368,16 @@ export function DioramaScene3D({
         rigState={worldSnapshot.harnessRig}
         drawerPos={worldSnapshot.drawer.position}
         penPositionRef={penPositionRef}
+        isPortrait={isPortrait}
       />
 
-      {/* Verify Gate Arch spanning lane right end */}
+      {/* Verify Gate Arch spanning lane right end (upright camera-facing in portrait) */}
       {worldSnapshot.verifyGate.visible && (
         <VerifyGateAsset
           gateState={worldSnapshot.verifyGate.gateState}
           stampBounce={worldSnapshot.verifyGate.stampBounce}
           position={worldSnapshot.verifyGate.position}
-          rotation={[0, -0.4, 0]}
+          rotation={[0, isPortrait ? Math.PI / 2 - 0.22 : -0.4, 0]}
           scale={0.56}
         />
       )}
@@ -385,7 +400,7 @@ export function DioramaScene3D({
               blockGroupRefs.current[idx] = el;
             }}
             position={b.position}
-            scale={[b.scale, b.scale * b.foldY, b.scale]}
+            scale={[b.scale * blockScaleMult, b.scale * b.foldY * blockScaleMult, b.scale * blockScaleMult]}
           >
             <StepBlockAsset
               spec={spec}
@@ -396,6 +411,7 @@ export function DioramaScene3D({
               violetCloud={worldSnapshot.shotIndex === 3}
               showSnapTag={b.showSnapTag}
               showModelBadge={b.showModelBadge}
+              uprightPortrait={isPortrait}
               vfxBurst={b.vfxBurst}
             />
           </group>
@@ -429,7 +445,7 @@ export function DioramaScene3D({
           activeTabIdx={worldSnapshot.drawer.activeTabIdx}
           copyExtract={worldSnapshot.drawer.copyExtract}
           position={worldSnapshot.drawer.position}
-          rotation={[0, 0.24, 0]}
+          rotation={[0, isPortrait ? Math.PI / 2 - 0.16 : 0.24, 0]}
           scale={worldSnapshot.shotIndex === 3 ? 0.54 : 0.68}
         />
       )}
@@ -445,7 +461,7 @@ export function DioramaScene3D({
             <boxGeometry args={[1.48, 0.04, 0.94]} />
             <meshBasicMaterial color="#F4F1EA" toneMapped={false} />
           </mesh>
-          <mesh position={[0, 0.024, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <mesh position={[0, 0.024, 0]} rotation={[-Math.PI / 2, 0, isPortrait ? Math.PI / 2 : 0]}>
             <planeGeometry args={[1.44, 0.9]} />
             <meshBasicMaterial map={snapCopyTex} toneMapped={false} />
           </mesh>
@@ -460,6 +476,7 @@ export function DioramaScene3D({
           failed={worldSnapshot.fileTile.failed}
           restored={worldSnapshot.fileTile.restored}
           position={worldSnapshot.fileTile.position}
+          rotation={[0, isPortrait ? Math.PI / 2 : 0, 0]}
           scale={worldSnapshot.fileTile.scale}
         />
       )}
@@ -486,7 +503,10 @@ export function DioramaScene3D({
             peakHeight={0.46}
             color={SEMANTIC_TOKENS.cobalt.ink}
           />
-          <group position={worldSnapshot.copyArcBadge.position}>
+          <group
+            position={worldSnapshot.copyArcBadge.position}
+            rotation={[0, isPortrait ? Math.PI / 2 : 0, 0]}
+          >
             <mesh>
               <boxGeometry args={[0.78, 0.2, 0.022]} />
               <meshBasicMaterial color="#F4F1EA" toneMapped={false} />
@@ -502,7 +522,10 @@ export function DioramaScene3D({
 
       {/* Desk Edge: Untouched External API Slip ("NOT SNAPSHOTTED") across Shots 05 & 06 */}
       {worldSnapshot.externalSlip.visible && (
-        <group position={worldSnapshot.externalSlip.position} rotation={[0, -0.14, 0]}>
+        <group
+          position={worldSnapshot.externalSlip.position}
+          rotation={[0, isPortrait ? Math.PI / 2 - 0.14 : -0.14, 0]}
+        >
           {!getPerfFlags().off.shadows && (
             <mesh position={[0.03, 0.004, 0.03]} rotation={[-Math.PI / 2, 0, 0]}>
               <planeGeometry args={[0.76, 0.39]} />

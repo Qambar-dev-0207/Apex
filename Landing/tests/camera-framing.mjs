@@ -81,10 +81,11 @@ for (const vp of VIEWPORTS) {
       );
     }
 
-    // (b) whole stack inside viewport
-    if (box.left < -1 || box.right > vp.width + 1 || box.top < -1 || box.bottom > vp.height + 1) {
+    // (b) whole stack inside viewport (and in portrait, inside top stage above 62% card zone)
+    const maxBottom = vp.width / vp.height < 0.85 ? vp.height * 0.62 : vp.height + 1;
+    if (box.left < -1 || box.right > vp.width + 1 || box.top < -1 || box.bottom > maxBottom) {
       failures.push(
-        `[OUT-OF-BOUNDS] ${vp.name} p=${p.toFixed(4)} (${s.shot.id}): box=[${box.left.toFixed(1)}, ${box.top.toFixed(1)}, ${box.right.toFixed(1)}, ${box.bottom.toFixed(1)}] outside ${vp.width}x${vp.height}`
+        `[OUT-OF-BOUNDS] ${vp.name} p=${p.toFixed(4)} (${s.shot.id}): box=[${box.left.toFixed(1)}, ${box.top.toFixed(1)}, ${box.right.toFixed(1)}, ${box.bottom.toFixed(1)}] outside ${vp.width}x${Math.round(maxBottom)}`
       );
     }
 

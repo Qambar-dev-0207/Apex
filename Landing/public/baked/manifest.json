@@ -1,0 +1,40 @@
+{
+  "generatedAt": "2026-12-16T08:30:21.898Z",
+  "vramBudgetMB": 48,
+  "tiles": [
+    "blue-noise-128.png",
+    "hatch-256.png"
+  ],
+  "sheets": {
+    "shot07-pytest": {
+      "inkCoverageRatio": 0.0675,
+      "vramBytes": 4226015,
+      "stainFile": "shot07-pytest-stain.png"
+    },
+    "shot07-humaneval": {
+      "inkCoverageRatio": 0.0638,
+      "vramBytes": 4226015,
+      "stainFile": "shot07-humaneval-stain.png"
+    },
+    "shot07-chroma": {
+      "inkCoverageRatio": 0.0626,
+      "vramBytes": 4226015,
+      "stainFile": "shot07-chroma-stain.png"
+    },
+    "shot07-compass": {
+      "inkCoverageRatio": 0.0654,
+      "vramBytes": 4226015,
+      "stainFile": "shot07-compass-stain.png"
+    },
+    "shot07-reflex": {
+      "inkCoverageRatio": 0.0687,
+      "vramBytes": 4226015,
+      "stainFile": "shot07-reflex-stain.png"
+    },
+    "shot08-contact": {
+      "inkCoverageRatio": 0.0829,
+      "vramBytes": 4226015,
+      "stainFile": "shot08-contact-stain.png"
+    }
+  }
+}

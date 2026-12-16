@@ -4,10 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
-import { updateLoadMilestone } from "../lib/loadCoordinator";
+import { registerBakedExportHook } from "../lib/bakedTextureLoader";
+import { getLoadState, updateLoadMilestone } from "../lib/loadCoordinator";
+import { getMotionMode, reportWebGLFailure, clearWebGLFailure, useMotionMode } from "../lib/motionMode";
 import { getPerfFlags, perfRuntime } from "../lib/perfFlags";
 import { inkVramTracker } from "../lib/inkPipeline";
-import { getEffectiveProgress, scrollStore } from "../lib/scrollStore";
+import { getEffectiveProgress, scrollStore, subscribeScroll } from "../lib/scrollStore";
+import { subscribeShotSync } from "../lib/shotSyncStore";
 import { getStageRect } from "../lib/stageStore";
 import { SEMANTIC_TOKENS } from "../lib/tokens";
 
@@ -115,12 +118,14 @@ function rectsIntersect(a: ProjectedRect, b: DOMRect): boolean {
 
 function CheckpointStackWorld({
   debugMode,
+  isPortrait,
   shot06Enabled,
   shot07Enabled,
   shot08Enabled,
   onHeroReady,
 }: {
   debugMode: boolean;
+  isPortrait: boolean;
   shot06Enabled: boolean;
   shot07Enabled: boolean;
   shot08Enabled: boolean;
@@ -230,6 +235,9 @@ function CheckpointStackWorld({
   const cpuRingCountRef = useRef(0);
   const lastTexCountRef = useRef(-1);
   const estTexMbRef = useRef(0);
+  const stableStreakRef = useRef(0);
+  const thermalSamplesRef = useRef<{ t: number; dtMs: number }[]>([]);
+  const tierInitializedRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -268,14 +276,17 @@ function CheckpointStackWorld({
     const cpuT0 = performance.now();
     const camera = state.camera;
     const dt = Math.min(delta, 0.05);
+    const { calmMotion } = getMotionMode();
     const p = getEffectiveProgress();
-    const s = getShotState(p);
+    const s = getShotState(p, calmMotion);
     const { activeIndex, localProgress, easedProgress } = s;
 
     const isDebugJump = scrollStoreDebugActive();
-    const steppedTime = isDebugJump
-      ? Math.floor(p * 240) / 8
-      : Math.floor(state.clock.elapsedTime * 8) / 8;
+    const steppedTime = calmMotion
+      ? 0
+      : isDebugJump
+        ? Math.floor(p * 240) / 8
+        : Math.floor(state.clock.elapsedTime * 8) / 8;
 
     const useChiselTip = activeIndex === 2 || activeIndex === 6;
     if (penNibRef.current && penChiselRef.current) {
@@ -325,8 +336,8 @@ function CheckpointStackWorld({
       if (getPerfFlags().off.pen) {
         penRef.current.visible = false;
       } else {
-        const jitterX = Math.sin(steppedTime * 11.3) * 0.006;
-        const jitterY = Math.cos(steppedTime * 13.7) * 0.005;
+        const jitterX = calmMotion ? 0 : Math.sin(steppedTime * 11.3) * 0.006;
+        const jitterY = calmMotion ? 0 : Math.cos(steppedTime * 13.7) * 0.005;
 
         if (activeIndex === 0) {
           if (heroSheetRuntime.underlineActive) {
@@ -335,10 +346,10 @@ function CheckpointStackWorld({
             const xDraw = lerpNum(-1.34, -1.34 + heroSheetRuntime.undoesWidth, uT);
             penRef.current.position.set(xDraw + jitterX, 0.25 + jitterY, -0.25);
           } else {
-            // Rest pen cleanly to the right of the sheet (outside sheet text/controls bounds)
+            // Rest pen cleanly to the right of the sheet (tucked closer in portrait so it stays inside top stage)
             const moveT = clamp01((localProgress - 0.55) / 0.45);
             penRef.current.position.set(
-              lerpNum(2.08, 1.38, moveT) + jitterX,
+              lerpNum(isPortrait ? 1.48 : 2.08, 1.38, moveT) + jitterX,
               lerpNum(0.26, 0.34, moveT) + jitterY,
               lerpNum(0.18, 0.08, moveT)
             );
@@ -346,35 +357,44 @@ function CheckpointStackWorld({
           penRef.current.visible = true;
         } else if (activeIndex === 1) {
           // Tuck pen cleanly out of Anatomy Beat callouts, then keep pen + "AI agent" tag well inside viewport
-          penRef.current.position.set(
-            localProgress < 0.36 ? -1.45 + jitterX : lerpNum(-0.75, 0.32, clamp01((localProgress - 0.36) / 0.55)) + jitterX,
-            0.52 + jitterY,
-            0.64
-          );
+          const lx =
+            localProgress < 0.36
+              ? -1.45 + jitterX
+              : lerpNum(-0.75, 0.32, clamp01((localProgress - 0.36) / 0.55)) + jitterX;
+          const lz = 0.64;
+          const wx = isPortrait ? -lz : lx;
+          const wz = isPortrait ? lx : lz;
+          penRef.current.position.set(wx, 0.52 + jitterY, wz);
           penRef.current.visible = localProgress >= 0.36;
         } else if (activeIndex === 2) {
-          penRef.current.position.set(1.38 + jitterX, 0.32 + jitterY, 0.58);
+          const lx = 1.38 + jitterX;
+          const lz = 0.58;
+          penRef.current.position.set(isPortrait ? -lz : lx, 0.32 + jitterY, isPortrait ? lx : lz);
           penRef.current.visible = true;
         } else if (activeIndex === 3) {
-          // Track pen nib directly onto FileTile src/calc.py lines ([0.42, 0, 0.68]) while Step 3 executes
+          // Track pen nib directly onto FileTile src/calc.py lines while Step 3 executes
           const writingU = clamp01((localProgress - 0.48) / 0.32);
           const isWriting = localProgress >= 0.46 && localProgress <= 0.84;
-          const penX = isWriting ? lerpNum(0.16, 0.6, writingU) : 1.32;
-          const penZ = isWriting ? (writingU < 0.5 ? 0.62 : 0.72) : 0.72;
+          const lx = (isWriting ? lerpNum(0.16, 0.6, writingU) : 1.32) + jitterX;
+          const lz = isWriting ? (writingU < 0.5 ? 0.62 : 0.72) : 0.72;
           const penY = isWriting ? 0.24 : 0.36;
-          penRef.current.position.set(penX + jitterX, penY + jitterY, penZ);
+          penRef.current.position.set(isPortrait ? -lz : lx, penY + jitterY, isPortrait ? lx : lz);
           penRef.current.visible = true;
         } else if (activeIndex === 4) {
           // Shot 05 failure: park pen right of src/calc.py so REJECTED & SyntaxError line 2 stay clear
-          penRef.current.position.set(0.92 + jitterX, 0.34 + jitterY, 0.88);
+          const lx = 0.92 + jitterX;
+          const lz = 0.88;
+          penRef.current.position.set(isPortrait ? -lz : lx, 0.34 + jitterY, isPortrait ? lx : lz);
           penRef.current.visible = true;
         } else if (activeIndex === 5 && shot06Enabled) {
           // Shot 06 restore: stay clipped during spool rewind, then draw final tick, lift off page & rest
           const liftT = clamp01((localProgress - 0.72) / 0.22);
+          const lx = lerpNum(0.76, 1.06, liftT) + jitterX * (1 - liftT);
+          const lz = lerpNum(0.32, 0.88, liftT);
           penRef.current.position.set(
-            lerpNum(0.76, 1.06, liftT) + jitterX * (1 - liftT),
+            isPortrait ? -lz : lx,
             lerpNum(0.36, 0.22, liftT) + Math.sin(liftT * Math.PI) * 0.28 + jitterY * (1 - liftT),
-            lerpNum(0.32, 0.88, liftT)
+            isPortrait ? lx : lz
           );
           penRef.current.rotation.set(
             lerpNum(0.25, Math.PI * 0.46, liftT),
@@ -691,7 +711,7 @@ function CheckpointStackWorld({
       fCur.viewOffsetX = targetFraming.viewOffsetX;
       fCur.viewOffsetY = targetFraming.viewOffsetY;
     } else {
-      const lambda = activeIndex === 4 && localProgress < 0.16 ? 22 : 12;
+      const lambda = calmMotion ? 26 : activeIndex === 4 && localProgress < 0.16 ? 22 : 12;
       fCur.target[0] = THREE.MathUtils.damp(fCur.target[0], targetFraming.target[0], lambda, dt);
       fCur.target[1] = THREE.MathUtils.damp(fCur.target[1], targetFraming.target[1], lambda, dt);
       fCur.target[2] = THREE.MathUtils.damp(fCur.target[2], targetFraming.target[2], lambda, dt);
@@ -730,8 +750,9 @@ function CheckpointStackWorld({
       const minLeftAllowed = stageDampRef.current.left + halfEstW * 0.92;
       targetStageCx = Math.max(minLeftAllowed, Math.min(stageCx, maxRightAllowed - stackHalfW));
     }
-    const desiredCenter: [number, number] | undefined =
-      size.width >= 768
+    const desiredCenter: [number, number] | undefined = isPortrait
+      ? [stageCx, stageDampRef.current.top + stageDampRef.current.height * 0.52]
+      : size.width >= 768
         ? [lerpNum(heroCx, targetStageCx, stageBlend), verticalSafeCy]
         : undefined;
 
@@ -742,7 +763,18 @@ function CheckpointStackWorld({
     });
 
     if (camera instanceof THREE.PerspectiveCamera) {
-      camera.clearViewOffset();
+      if (isPortrait && (solved.viewOffsetPx[0] !== 0 || solved.viewOffsetPx[1] !== 0)) {
+        camera.setViewOffset(
+          size.width,
+          size.height,
+          solved.viewOffsetPx[0],
+          solved.viewOffsetPx[1],
+          size.width,
+          size.height
+        );
+      } else {
+        camera.clearViewOffset();
+      }
       camera.fov = solved.fov;
       camera.position.set(solved.cameraPos[0], solved.cameraPos[1], solved.cameraPos[2]);
       camera.up.set(0, 1, 0);
@@ -835,6 +867,7 @@ function CheckpointStackWorld({
 
     if (
       isSyncedViewport &&
+      (isPortrait || getLoadState().introUnlocked) &&
       (debugMode || (window as unknown as { __APEX_RUN_OVERLAP_CHECK__?: boolean }).__APEX_RUN_OVERLAP_CHECK__)
     ) {
       const finalBox = projectBoxToScreen(scratchBox, camera, size.width, size.height, scratchVec);
@@ -843,9 +876,9 @@ function CheckpointStackWorld({
       let anyOverlap = false;
 
       cardEls.forEach((el) => {
-        if (el.closest("[aria-hidden='true']")) return;
+        if (el.closest("[aria-hidden='true']") || el.closest("[inert]")) return;
         const cs = getComputedStyle(el);
-        if (cs.opacity === "0" || cs.visibility === "hidden") return;
+        if (Number(cs.opacity) < 0.95 || cs.visibility === "hidden") return;
         const r = el.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= size.height) return;
         hitRects.push({
@@ -906,6 +939,70 @@ function CheckpointStackWorld({
         });
       }
       lastLoggedOverlapRef.current = anyOverlap;
+    }
+
+    // Initialize Mobile Tier 1 start vs Desktop Tier 3 (unless ?tier= override is set)
+    if (!tierInitializedRef.current) {
+      tierInitializedRef.current = true;
+      const flags = getPerfFlags();
+      const mobTiered = isPortrait || getMotionMode().isTouch;
+      perfRuntime.isMobileTiered = mobTiered;
+      perfRuntime.vramBudgetMB = mobTiered ? 48 : 80;
+      perfRuntime.activeTier = flags.tierOverride ?? (mobTiered ? 1 : 3);
+      perfRuntime.stableFrameStreak = 0;
+      perfRuntime.thermalLocked = false;
+      perfRuntime.thermalDowngradeReason = null;
+    }
+
+    // Demand-mode invalidation: keep rendering ONLY while camera/damping settles (zero idle GPU burn)
+    const camErr =
+      Math.abs(fCur.yaw - targetFraming.yaw) +
+      Math.abs(fCur.pitch - targetFraming.pitch) +
+      Math.abs(fCur.fov - targetFraming.fov) +
+      Math.abs(fCur.fillFraction - targetFraming.fillFraction);
+    if ((calmMotion || isPortrait || getMotionMode().isTouch) && camErr > 0.0008) {
+      state.invalidate();
+    }
+
+    // Mobile Tier 1 -> Tier 2 promotion after 60 consecutive stable frames (never if ?tier= or thermalLocked)
+    const rawDeltaMs = delta * 1000;
+    const nowPerf = performance.now();
+    const tierOv = getPerfFlags().tierOverride;
+    if (
+      tierOv === null &&
+      !perfRuntime.thermalLocked &&
+      perfRuntime.isMobileTiered &&
+      perfRuntime.activeTier === 1 &&
+      rawDeltaMs > 0.5 &&
+      rawDeltaMs <= 24
+    ) {
+      stableStreakRef.current += 1;
+      perfRuntime.stableFrameStreak = stableStreakRef.current;
+      if (stableStreakRef.current >= 60) {
+        perfRuntime.activeTier = 2;
+      }
+    } else if (rawDeltaMs > 28) {
+      stableStreakRef.current = 0;
+    }
+
+    // Irreversible rolling 20-second thermal guard (never oscillates back up once tripped)
+    if (tierOv === null && !perfRuntime.thermalLocked && rawDeltaMs > 0.5 && rawDeltaMs < 250) {
+      const buf = thermalSamplesRef.current;
+      buf.push({ t: nowPerf, dtMs: rawDeltaMs });
+      const cutoff = nowPerf - 20000;
+      while (buf.length > 0 && buf[0].t < cutoff) {
+        buf.shift();
+      }
+      if (buf.length >= 120 && buf[buf.length - 1].t - buf[0].t >= 20000) {
+        const sortedDt = buf.map((x) => x.dtMs).sort((a, b) => a - b);
+        const p95Dt = sortedDt[Math.floor(sortedDt.length * 0.95)] ?? 0;
+        const threshold = perfRuntime.isMobileTiered ? 28 : 22;
+        if (p95Dt > threshold && perfRuntime.activeTier > 1) {
+          perfRuntime.activeTier = (perfRuntime.activeTier - 1) as 1 | 2 | 3;
+          perfRuntime.thermalLocked = true;
+          perfRuntime.thermalDowngradeReason = `20s p95 ${p95Dt.toFixed(1)}ms > ${threshold}ms`;
+        }
+      }
     }
 
     // --- 4. Performance & Camera Telemetry Recording (Zero Allocations) ---
@@ -1015,7 +1112,7 @@ function CheckpointStackWorld({
         </group>
 
         {/* Shots 02-06 Unified Paper-Craft Diorama */}
-        <DioramaScene3D penPositionRef={penRef} />
+        <DioramaScene3D penPositionRef={penRef} isPortrait={isPortrait} />
 
         {/* Legacy RewindSheetScene retained cleanly off when DioramaScene3D owns Shot 06 */}
         <RewindSheetScene enabled={false} />
@@ -1042,7 +1139,11 @@ function CheckpointStackWorld({
         <group ref={activeSheetGroupRef} position={[0, 0.03, 0]}>
           <mesh ref={activeSheetMeshRef} geometry={sheetGeo} material={activePaperMat} />
           <lineSegments ref={activeOutlineRef} geometry={sheetEdgesGeo} material={wobbleOutlineMat} />
-          <HeroSheetSurface sheetGroupRef={activeSheetGroupRef} onReady={onHeroReady ?? (() => {})} />
+          <HeroSheetSurface
+            sheetGroupRef={activeSheetGroupRef}
+            isPortrait={isPortrait}
+            onReady={onHeroReady ?? (() => {})}
+          />
         </group>
 
         {/* Pen Draw-On Perimeter & DAG Spine Line */}
@@ -1124,11 +1225,39 @@ function CheckpointStackWorld({
   );
 }
 
+function DemandModeInvalidator({ active }: { active: boolean }) {
+  const { invalidate } = useThree();
+  useEffect(() => {
+    if (!active) return;
+    invalidate();
+    const unsubScroll = subscribeScroll(() => invalidate());
+    const unsubSync = subscribeShotSync(() => invalidate());
+    return () => {
+      unsubScroll();
+      unsubSync();
+    };
+  }, [active, invalidate]);
+  return null;
+}
+
 export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => void }) {
-  const [dpr, setDpr] = useState(1.5);
+  const { isPortrait, isTouch, calmMotion } = useMotionMode();
+  const isMobileCap = isPortrait || isTouch;
+  const [dpr, setDpr] = useState(isMobileCap ? 1.25 : 1.5);
+  const [fastScroll, setFastScroll] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
   const [sheetFlags, setSheetFlags] = useState(() => resolveShotContentFlags(""));
+  const [sceneKey, setSceneKey] = useState(0);
+  const lossTimerRef = useRef<number | null>(null);
+  const contextCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (lossTimerRef.current !== null) window.clearTimeout(lossTimerRef.current);
+      contextCleanupRef.current?.();
+    };
+  }, []);
 
   useEffect(() => {
     updateLoadMilestone({ chunkLoaded: true });
@@ -1136,15 +1265,25 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
       if (window.location.search.includes("debug=1")) {
         setDebugMode(true);
       }
+      if (window.location.search.includes("bakeExport=1")) {
+        registerBakedExportHook();
+      }
       setSheetFlags(resolveShotContentFlags(window.location.search));
+    });
+    const unsubVel = subscribeScroll(() => {
+      if (isMobileCap) {
+        const hv = scrollStore.isHighVelocity;
+        setFastScroll((prev) => (prev === hv ? prev : hv));
+      }
     });
     const onVis = () => setHidden(document.hidden);
     document.addEventListener("visibilitychange", onVis);
     return () => {
       cancelAnimationFrame(raf);
+      unsubVel();
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, []);
+  }, [isMobileCap]);
 
   const handleCreated = async ({
     gl,
@@ -1159,6 +1298,30 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
 
     try {
       const ctx = gl.getContext();
+      const canvas = gl.domElement;
+      contextCleanupRef.current?.();
+      const onLost = (e: Event) => {
+        e.preventDefault();
+        if (lossTimerRef.current !== null) window.clearTimeout(lossTimerRef.current);
+        lossTimerRef.current = window.setTimeout(() => {
+          reportWebGLFailure();
+        }, 2200);
+      };
+      const onRestored = () => {
+        if (lossTimerRef.current !== null) {
+          window.clearTimeout(lossTimerRef.current);
+          lossTimerRef.current = null;
+        }
+        clearWebGLFailure();
+        setSceneKey((k) => k + 1);
+      };
+      canvas.addEventListener("webglcontextlost", onLost, false);
+      canvas.addEventListener("webglcontextrestored", onRestored, false);
+      contextCleanupRef.current = () => {
+        canvas.removeEventListener("webglcontextlost", onLost, false);
+        canvas.removeEventListener("webglcontextrestored", onRestored, false);
+      };
+
       const ext = ctx.getExtension("WEBGL_debug_renderer_info");
       const vendor = String(ext ? ctx.getParameter(ext.UNMASKED_VENDOR_WEBGL) : ctx.getParameter(ctx.VENDOR));
       const renderer = String(ext ? ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ctx.getParameter(ctx.RENDERER));
@@ -1211,25 +1374,38 @@ export default function CheckpointCanvas({ onHeroReady }: { onHeroReady?: () => 
     <>
       <div
         className="fixed inset-0 z-0 pointer-events-none select-none"
+        style={{ touchAction: "pan-y" }}
         aria-hidden="true"
       >
         <Canvas
+          key={sceneKey}
           onCreated={handleCreated}
-          dpr={[1, Math.min(1.75, dpr)]}
-          frameloop={hidden ? "never" : "always"}
+          dpr={isMobileCap ? (fastScroll ? [1, 1] : [1, Math.min(1.5, dpr)]) : [1, Math.min(1.75, dpr)]}
+          frameloop={hidden ? "never" : calmMotion || isMobileCap ? "demand" : "always"}
           camera={{ position: [0.05, 5.2, 1.15], fov: 38, near: 0.1, far: 50 }}
           gl={{
             antialias: true,
+            precision: isMobileCap ? "mediump" : "highp",
             powerPreference: "high-performance",
             toneMapping: THREE.NoToneMapping,
           }}
         >
           <PerformanceMonitor
-            onDecline={() => setDpr(1.1)}
-            onIncline={() => setDpr(1.65)}
+            onDecline={() => setDpr(isMobileCap ? 1.0 : 1.1)}
+            onIncline={() =>
+              setDpr(
+                isMobileCap
+                  ? perfRuntime.activeTier >= 2 && !perfRuntime.thermalLocked
+                    ? 1.5
+                    : 1.25
+                  : 1.65
+              )
+            }
           />
+          <DemandModeInvalidator active={calmMotion || isMobileCap} />
           <CheckpointStackWorld
             debugMode={debugMode}
+            isPortrait={isPortrait}
             shot06Enabled={sheetFlags.shot06}
             shot07Enabled={sheetFlags.shot07}
             shot08Enabled={sheetFlags.shot08}

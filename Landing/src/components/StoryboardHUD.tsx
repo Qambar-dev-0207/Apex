@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Menu, Volume2, VolumeX, X } from "lucide-react";
-import { SHOT_NAV_ITEMS, SHOTS, clamp01, getShotState } from "../lib/shots";
+import { ExternalLink, Menu, Volume2, VolumeX, X } from "lucide-react";
+import { REPO_URL, SHOT_NAV_ITEMS, SHOTS, clamp01, getShotState } from "../lib/shots";
+import { useMotionMode } from "../lib/motionMode";
 import {
   getEffectiveProgress,
   scrollStore,
@@ -14,11 +15,6 @@ import { penAudio } from "../lib/penAudio";
 import { REWIND_HUD_RESTORED, REWIND_HUD_RESTORING, getRewindBeat } from "../lib/rewind";
 import { getShotSyncState, subscribeShotSync } from "../lib/shotSyncStore";
 import { HandNoteText } from "./TypographicHelpers";
-
-interface StoryboardHUDProps {
-  reduceEffects: boolean;
-  onToggleReduceEffects: () => void;
-}
 
 const READABLE_SHOT_NAMES = [
   "Cold Open",
@@ -89,10 +85,8 @@ function getCheckpointCounter(progress: number): number {
   return 4;
 }
 
-export default function StoryboardHUD({
-  reduceEffects,
-  onToggleReduceEffects,
-}: StoryboardHUDProps) {
+export default function StoryboardHUD() {
+  const { isPortrait } = useMotionMode();
   const [activeIndex, setActiveIndex] = useState(0);
   const [inLetterbox, setInLetterbox] = useState(false);
   const [shot06Restored, setShot06Restored] = useState(false);
@@ -104,6 +98,7 @@ export default function StoryboardHUD({
   const railFillDesktopRef = useRef<HTMLDivElement>(null);
   const railFillMobileRef = useRef<HTMLDivElement>(null);
   const timecodeRef = useRef<HTMLSpanElement>(null);
+  const portraitTimecodeRef = useRef<HTMLSpanElement>(null);
   const ckptRef = useRef<HTMLSpanElement>(null);
   const topLetterboxRef = useRef<HTMLDivElement>(null);
   const bottomLetterboxRef = useRef<HTMLDivElement>(null);
@@ -136,8 +131,12 @@ export default function StoryboardHUD({
       if (railFillMobileRef.current) {
         railFillMobileRef.current.style.transform = `scaleY(${progress})`;
       }
+      const tc = formatHudTimecode(progress);
       if (timecodeRef.current) {
-        timecodeRef.current.textContent = formatHudTimecode(progress);
+        timecodeRef.current.textContent = tc;
+      }
+      if (portraitTimecodeRef.current) {
+        portraitTimecodeRef.current.textContent = tc;
       }
       if (ckptRef.current) {
         const ckpt = getCheckpointCounter(progress);
@@ -221,19 +220,15 @@ export default function StoryboardHUD({
         className="fixed bottom-0 left-0 right-0 h-[48px] md:h-[68px] bg-[#111111] origin-bottom z-30 pointer-events-none"
       />
 
-      {/* Mobile (<768px) solid viewfinder matte bands so scrolling cards never pass behind fixed tl/br text */}
-      <div
-        aria-hidden="true"
-        className={`md:hidden fixed top-[52px] left-0 right-0 h-[54px] z-20 pointer-events-none border-b transition-colors duration-150 ${
-          inLetterbox ? "bg-[#111111] border-[rgba(244,241,234,0.16)]" : "bg-[#F4F1EA] border-[rgba(17,17,17,0.12)]"
-        }`}
-      />
-      <div
-        aria-hidden="true"
-        className={`md:hidden fixed bottom-0 left-0 right-0 h-[46px] z-20 pointer-events-none border-t transition-colors duration-150 ${
-          inLetterbox ? "bg-[#111111] border-[rgba(244,241,234,0.16)]" : "bg-[#F4F1EA] border-[rgba(17,17,17,0.12)]"
-        }`}
-      />
+      {/* Portrait (< 0.85 aspect): single top matte strip so card content stays clear; nothing at bottom */}
+      {isPortrait ? (
+        <div
+          aria-hidden="true"
+          className={`fixed top-[52px] left-0 right-0 h-[56px] z-20 pointer-events-none border-b transition-colors duration-150 ${
+            inLetterbox ? "bg-[#111111] border-[rgba(244,241,234,0.16)]" : "bg-[#F4F1EA] border-[rgba(17,17,17,0.12)]"
+          }`}
+        />
+      ) : null}
 
       {/* Unified CSS Grid HUD Shell in Outer Margin Band */}
       <div
@@ -268,79 +263,78 @@ export default function StoryboardHUD({
             className="inline-flex items-center gap-2 min-h-[44px] font-display text-[24px] tracking-tight text-[#111111] cursor-pointer"
           >
             <span>APEX</span>
-            <span className="hidden sm:inline-flex items-center gap-1.5 font-mono-label text-[13px] font-medium uppercase tabular-slashed text-[rgba(17,17,17,0.72)]">
+            <span className="inline-flex items-center gap-1.5 font-mono-label text-[12px] md:text-[13px] font-medium uppercase tabular-slashed text-[rgba(17,17,17,0.75)]">
               <span aria-hidden="true" className="inline-block w-1.5 h-1.5 rounded-full bg-[#1E3FD8]" />
-              / AGENT HARNESS
+              {isPortrait ? "agent harness" : "/ AGENT HARNESS"}
             </span>
           </button>
 
-          {/* Preserved Nav Links (cobalt indicator underline on active) */}
-          <nav aria-label="Primary storyboard navigation" className="hidden lg:flex items-center gap-5">
-            {SHOT_NAV_ITEMS.map((item) => {
-              const isActive = activeIndex === item.shotIndex;
-              return (
-                <button
-                  key={item.href}
-                  type="button"
-                  onClick={() => scrollToShot(item.shotIndex)}
-                  className={`relative inline-flex items-center min-h-[44px] px-1 font-mono-label text-[13px] font-medium cursor-pointer transition-colors ${
-                    isActive
-                      ? "text-[#14110F] underline underline-offset-4 decoration-2 decoration-[#1E3FD8]"
-                      : "text-[rgba(17,17,17,0.72)] hover:text-[#14110F]"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
+          {/* Preserved Desktop Nav Links (cobalt indicator underline on active) */}
+          {!isPortrait && (
+            <nav aria-label="Primary storyboard navigation" className="hidden lg:flex items-center gap-5">
+              {SHOT_NAV_ITEMS.map((item) => {
+                const isActive = activeIndex === item.shotIndex;
+                return (
+                  <button
+                    key={item.href}
+                    type="button"
+                    onClick={() => scrollToShot(item.shotIndex)}
+                    className={`relative inline-flex items-center min-h-[44px] px-1 font-mono-label text-[13px] font-medium cursor-pointer transition-colors ${
+                      isActive
+                        ? "text-[#14110F] underline underline-offset-4 decoration-2 decoration-[#1E3FD8]"
+                        : "text-[rgba(17,17,17,0.72)] hover:text-[#14110F]"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
 
-          {/* Utilities */}
+          {/* Utilities (No "Reduce effects" button; portrait exposes SFX + Links + GitHub in menu sheet) */}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onToggleReduceEffects}
-              aria-pressed={reduceEffects}
-              className="inline-flex items-center min-h-[40px] px-2.5 rounded-[4px] border border-[rgba(17,17,17,0.28)] font-mono-label text-[13px] font-medium text-[#111111] hover:bg-[#EAE5DA] cursor-pointer whitespace-nowrap"
-            >
-              <span className="md:hidden">Static: ON</span>
-              <span className="hidden md:inline">
-                {reduceEffects ? "Static mode: ON" : "Reduce effects"}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = penAudio.toggle();
-                setSoundOn(next);
-              }}
-              aria-pressed={soundOn}
-              aria-label={soundOn ? "SFX ON — mute pen scratch sound" : "SFX OFF — enable pen scratch sound"}
-              className={`hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-2.5 rounded-[4px] border font-mono-label text-[13px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
-                soundOn
-                  ? "border-[#111111] bg-[#111111] text-[#F4F1EA]"
-                  : "border-[rgba(17,17,17,0.28)] text-[rgba(17,17,17,0.76)] hover:text-[#111111]"
-              }`}
-            >
-              {soundOn ? <Volume2 size={14} aria-hidden="true" /> : <VolumeX size={14} aria-hidden="true" />}
-              <span>{soundOn ? "SFX ON" : "SFX OFF"}</span>
-            </button>
+            {!isPortrait && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = penAudio.toggle();
+                  setSoundOn(next);
+                }}
+                aria-pressed={soundOn}
+                aria-label={soundOn ? "SFX ON — mute pen scratch sound" : "SFX OFF — enable pen scratch sound"}
+                className={`hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-2.5 rounded-[4px] border font-mono-label text-[13px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                  soundOn
+                    ? "border-[#111111] bg-[#111111] text-[#F4F1EA]"
+                    : "border-[rgba(17,17,17,0.28)] text-[rgba(17,17,17,0.76)] hover:text-[#111111]"
+                }`}
+              >
+                {soundOn ? <Volume2 size={14} aria-hidden="true" /> : <VolumeX size={14} aria-hidden="true" />}
+                <span>{soundOn ? "SFX ON" : "SFX OFF"}</span>
+              </button>
+            )}
 
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-expanded={mobileMenuOpen}
-              aria-label="Toggle storyboard navigation"
-              className="lg:hidden inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-[#111111] cursor-pointer"
+              aria-label="Toggle navigation menu"
+              className={`${
+                isPortrait ? "inline-flex" : "lg:hidden inline-flex"
+              } items-center justify-center min-w-[44px] min-h-[44px] text-[#111111] cursor-pointer`}
             >
               {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
             </button>
           </div>
 
-          {/* Mobile Drawer */}
+          {/* Menu Sheet (five sections, GitHub, and SFX toggle) */}
           {mobileMenuOpen && (
-            <div className="lg:hidden fixed top-[52px] left-0 right-0 border-b border-[rgba(17,17,17,0.2)] bg-[#F4F1EA] px-6 py-3 flex flex-col gap-1 z-50">
+            <div
+              data-mobile-menu-sheet="true"
+              className={`${
+                isPortrait ? "flex" : "lg:hidden flex"
+              } fixed top-[52px] left-0 right-0 border-b border-[rgba(17,17,17,0.2)] bg-[#F4F1EA] px-6 py-3 flex-col gap-1 z-50`}
+            >
               {SHOT_NAV_ITEMS.map((item) => (
                 <button
                   key={item.href}
@@ -357,6 +351,34 @@ export default function StoryboardHUD({
                   </span>
                 </button>
               ))}
+              <div className="flex items-center justify-between gap-3 pt-2">
+                <a
+                  href={REPO_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-2 font-mono-label text-[13px] font-medium underline underline-offset-4 decoration-[#1E3FD8] text-[#111111]"
+                >
+                  <span>GitHub</span>
+                  <ExternalLink size={14} aria-hidden="true" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = penAudio.toggle();
+                    setSoundOn(next);
+                  }}
+                  aria-pressed={soundOn}
+                  className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-[4px] border font-mono-label text-[13px] font-medium cursor-pointer ${
+                    soundOn
+                      ? "border-[#111111] bg-[#111111] text-[#F4F1EA]"
+                      : "border-[rgba(17,17,17,0.28)] text-[#111111]"
+                  }`}
+                >
+                  {soundOn ? <Volume2 size={14} aria-hidden="true" /> : <VolumeX size={14} aria-hidden="true" />}
+                  <span>{soundOn ? "SFX ON" : "SFX OFF"}</span>
+                </button>
+              </div>
             </div>
           )}
         </header>
@@ -464,71 +486,87 @@ export default function StoryboardHUD({
           </div>
         </div>
 
-        {/* TOP-RIGHT CAMERA MOVE (desktop/tablet >=768px only) */}
+        {/* TOP-RIGHT: Camera Move (desktop/landscape) OR Shot-06 Timecode Only (portrait) */}
         <div
           data-hud-item="tr"
           style={{
             gridArea: "tr",
             paddingTop: "14px",
-            paddingRight: "max(36px, calc(env(safe-area-inset-right) + 12px))",
+            paddingRight: "max(32px, calc(env(safe-area-inset-right) + 12px))",
           }}
-          className="hidden md:flex items-center gap-2 self-start justify-self-end pointer-events-none"
+          className="flex items-center gap-2 self-start justify-self-end pointer-events-none"
         >
-          <svg
-            width="28"
-            height="14"
-            viewBox="0 0 28 14"
-            aria-hidden="true"
-            className={burnText}
-          >
-            <path
-              d="M2 10 Q14 2 25 6"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-            <path
-              d="M21 3 L26 6 L21 9"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <span className={`font-mono-label text-[13px] font-medium uppercase tabular-slashed ${burnTextMuted}`}>
-            {moveLabel}
-          </span>
+          {isPortrait ? (
+            activeIndex === 5 ? (
+              <span
+                data-portrait-timecode="true"
+                className={`font-mono-label text-[13px] font-medium tabular-slashed flex items-baseline gap-1.5 ${burnText}`}
+              >
+                <span ref={portraitTimecodeRef}>
+                  {formatHudTimecode(getEffectiveProgress())}
+                </span>
+                <span className={`text-[11px] ${burnTextMuted}`}>24 FPS</span>
+              </span>
+            ) : null
+          ) : (
+            <span className="hidden md:inline-flex items-center gap-2">
+              <svg
+                width="28"
+                height="14"
+                viewBox="0 0 28 14"
+                aria-hidden="true"
+                className={burnText}
+              >
+                <path
+                  d="M2 10 Q14 2 25 6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M21 3 L26 6 L21 9"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span className={`font-mono-label text-[13px] font-medium uppercase tabular-slashed ${burnTextMuted}`}>
+                {moveLabel}
+              </span>
+            </span>
+          )}
         </div>
 
         {/* RIGHT-EDGE RAIL */}
         <div
           style={{
             gridArea: "rail",
-            paddingRight: "max(28px, calc(env(safe-area-inset-right) + 4px))",
+            paddingRight: "max(18px, calc(env(safe-area-inset-right) + 4px))",
           }}
           className="self-center justify-self-end flex items-center"
         >
-          {/* Mobile (<768px): thin progress line on right edge only, no tick labels */}
-          <div
-            data-hud-item="rail-mobile"
-            aria-hidden="true"
-            className="md:hidden relative w-[2px] h-[120px] bg-[rgba(17,17,17,0.2)] overflow-hidden"
-          >
+          {/* Portrait (<0.85 aspect): thin progress line on right edge only, no tick labels */}
+          {isPortrait ? (
             <div
-              ref={railFillMobileRef}
-              style={{ transform: `scaleY(${getEffectiveProgress()})` }}
-              className="w-full h-full bg-[#111111] origin-top"
-            />
-          </div>
-
-          {/* Desktop/Tablet (>=768px): Accessible <nav> with 8 ticks + pen fill line + hover/focus shot name */}
-          <nav
-            data-hud-item="rail"
-            aria-label="Storyboard shot timeline"
-            className="hidden md:flex relative pointer-events-auto flex-col justify-center"
-          >
+              data-hud-item="rail-mobile"
+              aria-hidden="true"
+              className="relative w-[2px] h-[120px] bg-[rgba(17,17,17,0.2)] overflow-hidden"
+            >
+              <div
+                ref={railFillMobileRef}
+                style={{ transform: `scaleY(${getEffectiveProgress()})` }}
+                className="w-full h-full bg-[#111111] origin-top"
+              />
+            </div>
+          ) : (
+            <nav
+              data-hud-item="rail"
+              aria-label="Storyboard shot timeline"
+              className="hidden md:flex relative pointer-events-auto flex-col justify-center"
+            >
             {/* Continuous Pen Progress Line Behind Ticks */}
             <div
               aria-hidden="true"
@@ -582,39 +620,43 @@ export default function StoryboardHUD({
               );
             })}
           </nav>
+          )}
         </div>
 
-        {/* BOTTOM-LEFT: Single Handwritten Caption (>= 18px, hidden on mobile <768px) */}
-        <div
-          ref={blRef}
-          data-hud-item="bl"
-          style={{
-            gridArea: "bl",
-            paddingBottom: "4px",
-            paddingLeft: "max(36px, calc(env(safe-area-inset-left) + 12px))",
-          }}
-          className="hidden md:flex self-end justify-self-start pointer-events-none"
-        >
-          <span className={`font-note text-[20px] leading-tight font-medium tabular-slashed ${burnText}`}>
-            <HandNoteText text={currentShot.marginNote} />
-          </span>
-        </div>
+        {/* BOTTOM-LEFT & BOTTOM-RIGHT HUD (landscape / desktop ONLY — portrait bottom stays completely free) */}
+        {!isPortrait && (
+          <>
+            <div
+              ref={blRef}
+              data-hud-item="bl"
+              style={{
+                gridArea: "bl",
+                paddingBottom: "4px",
+                paddingLeft: "max(36px, calc(env(safe-area-inset-left) + 12px))",
+              }}
+              className="hidden md:flex self-end justify-self-start pointer-events-none"
+            >
+              <span className={`font-note text-[20px] leading-tight font-medium tabular-slashed ${burnText}`}>
+                <HandNoteText text={currentShot.marginNote} />
+              </span>
+            </div>
 
-        {/* BOTTOM-RIGHT: Timecode HH:MM:SS:FF + 24 FPS, No Box */}
-        <div
-          data-hud-item="br"
-          style={{
-            gridArea: "br",
-            paddingBottom: "4px",
-            paddingRight: "max(36px, calc(env(safe-area-inset-right) + 12px))",
-          }}
-          className={`self-end justify-self-end whitespace-nowrap flex items-baseline gap-2 pointer-events-none font-mono-label font-medium tabular-slashed ${burnText}`}
-        >
-          <span ref={timecodeRef} className="text-[14px] md:text-[15px] tracking-tight">
-            00:00:00:00
-          </span>
-          <span className={`text-[13px] ${burnTextMuted}`}>24 FPS</span>
-        </div>
+            <div
+              data-hud-item="br"
+              style={{
+                gridArea: "br",
+                paddingBottom: "4px",
+                paddingRight: "max(36px, calc(env(safe-area-inset-right) + 12px))",
+              }}
+              className={`self-end justify-self-end whitespace-nowrap flex items-baseline gap-2 pointer-events-none font-mono-label font-medium tabular-slashed ${burnText}`}
+            >
+              <span ref={timecodeRef} className="text-[14px] md:text-[15px] tracking-tight">
+                00:00:00:00
+              </span>
+              <span className={`text-[13px] ${burnTextMuted}`}>24 FPS</span>
+            </div>
+          </>
+        )}
       </div>
 
       {/* ?debug=1 Progress Scrubber Bar */}

@@ -1,4 +1,5 @@
 import type Lenis from "lenis";
+import { getMotionMode } from "./motionMode";
 import { SHOTS, clamp01 } from "./shots";
 
 export type ProgressSubscriber = (
@@ -80,6 +81,18 @@ export function scrollToShot(shotIndex: number): void {
   const targetShot = SHOTS[Math.max(0, Math.min(SHOTS.length - 1, shotIndex))];
   if (!targetShot) return;
 
+  if (getMotionMode().isPortrait) {
+    const maxY = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    const targetFrac =
+      shotIndex === 0
+        ? 0
+        : shotIndex === SHOTS.length - 1
+          ? 1
+          : targetShot.mobileStart + (targetShot.mobileEnd - targetShot.mobileStart) * 0.35;
+    window.scrollTo({ top: Math.round(targetFrac * maxY), behavior: "auto" });
+    return;
+  }
+
   if (shotIndex === 0) {
     if (scrollStore.lenis) {
       scrollStore.lenis.scrollTo(0, { duration: 0.9 });
@@ -98,6 +111,6 @@ export function scrollToShot(shotIndex: number): void {
   }
 
   if (el) {
-    window.scrollTo({ top: el.offsetTop + 48, behavior: "auto" });
+    window.scrollTo({ top: el.offsetTop + 12, behavior: "auto" });
   }
 }

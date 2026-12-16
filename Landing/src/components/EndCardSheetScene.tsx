@@ -5,6 +5,8 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { getEffectiveProgress } from "../lib/scrollStore";
+import { loadPrebakedSheet } from "../lib/bakedTextureLoader";
+import { getMotionMode, useMotionMode } from "../lib/motionMode";
 import { getPerfFlags } from "../lib/perfFlags";
 import { getShotState } from "../lib/shots";
 import {
@@ -48,6 +50,7 @@ const emptySubscribe = () => () => {};
 
 export function EndCardSheetScene({ enabled }: { enabled: boolean }) {
   const { camera } = useThree();
+  const { isPortrait } = useMotionMode();
   const groupRef = useRef<THREE.Group>(null);
   const meshRef = useRef<THREE.Mesh>(null);
   const linksWrapRef = useRef<HTMLDivElement>(null);
@@ -105,7 +108,11 @@ export function EndCardSheetScene({ enabled }: { enabled: boolean }) {
       bakeStateRef.current = "baking";
       const myGen = ++bakeGenRef.current;
       const qr = encodeQrByteM(QR_SOURCE_URL);
-      const res = await bakeContactSheetInk(qr);
+      const mm = getMotionMode();
+      const usePrebaked = mm.isPortrait || mm.isTouch;
+      const res =
+        (usePrebaked ? await loadPrebakedSheet("shot08-contact") : null) ??
+        (await bakeContactSheetInk(qr));
       if (bakeGenRef.current !== myGen) {
         res.inkTexture.dispose();
         res.stainTexture.dispose();
@@ -291,8 +298,8 @@ export function EndCardSheetScene({ enabled }: { enabled: boolean }) {
       <mesh geometry={tapeGeo} material={tapeMat} position={[0.64, 0.013, -0.32]} rotation={[0, 0.42, 0]} />
       <mesh geometry={tapeGeo} material={tapeMat} position={[1.41, 0.013, 0.62]} rotation={[0, 0.36, 0]} />
 
-      {/* Transparent, Selectable & Focusable <a> Hit Targets Over Baked Ink Links */}
-      {!getPerfFlags().off.html && (
+      {/* Transparent, Selectable & Focusable <a> Hit Targets Over Baked Ink Links (desktop/landscape only — mobile uses DOM card links) */}
+      {!isPortrait && !getPerfFlags().off.html && (
       <group rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.014, 0]}>
         <Html
           transform

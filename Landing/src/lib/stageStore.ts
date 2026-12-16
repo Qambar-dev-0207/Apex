@@ -1,3 +1,5 @@
+import { getMotionMode } from "./motionMode";
+
 export interface StageBoxRect {
   left: number;
   top: number;
@@ -69,9 +71,27 @@ export function registerStageElement(index: number, el: HTMLElement | null): voi
  */
 export function getStageRect(shotIndex: number): StageBoxRect {
   if (typeof window !== "undefined") {
+    const mode = getMotionMode();
+    // On portrait touch viewports, reserve top ~56svh stage band and ignore URL-bar height jitter
+    if (mode.isPortrait) {
+      if (lastObservedViewport.w !== window.innerWidth) {
+        lastObservedViewport = { w: window.innerWidth, h: window.innerHeight };
+      }
+      const w = lastObservedViewport.w || window.innerWidth;
+      const h = lastObservedViewport.h || window.innerHeight;
+      const topPad = 68;
+      const usableH = Math.max(180, Math.round(h * 0.56) - topPad);
+      return {
+        left: 16,
+        top: topPad,
+        width: Math.max(240, w - 32),
+        height: usableH,
+      };
+    }
+
     if (
       lastObservedViewport.w !== window.innerWidth ||
-      lastObservedViewport.h !== window.innerHeight
+      (!mode.isTouch && lastObservedViewport.h !== window.innerHeight)
     ) {
       lastObservedViewport = { w: window.innerWidth, h: window.innerHeight };
       refreshAllStageRects();

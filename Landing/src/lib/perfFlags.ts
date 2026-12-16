@@ -14,7 +14,7 @@ export type SubsystemName =
   | "lenis"
   | "pen";
 
-export type QualityTier = 0 | 1 | 2 | 3;
+export type QualityTier = 1 | 2 | 3;
 
 export interface PerfFlags {
   perfOverlay: boolean;
@@ -60,7 +60,7 @@ let cachedFlags: PerfFlags = {
 };
 
 /**
- * Parses ?perf=1, ?tier=0..3, and ?off=... once per URL search string (zero per-frame allocations).
+ * Parses ?perf=1, ?tier=1..3, and ?off=... once per URL search string (zero per-frame allocations).
  */
 export function getPerfFlags(): PerfFlags {
   if (typeof window === "undefined") return cachedFlags;
@@ -72,7 +72,7 @@ export function getPerfFlags(): PerfFlags {
 
   const tierRaw = params.get("tier");
   let tierOverride: QualityTier | null = null;
-  if (tierRaw === "0" || tierRaw === "1" || tierRaw === "2" || tierRaw === "3") {
+  if (tierRaw === "1" || tierRaw === "2" || tierRaw === "3") {
     tierOverride = Number(tierRaw) as QualityTier;
   }
 
@@ -110,6 +110,11 @@ export interface PerfRuntimeSnapshot {
   longTaskCount: number;
   maxLongTaskMs: number;
   activeTier: QualityTier;
+  stableFrameStreak: number;
+  thermalLocked: boolean;
+  thermalDowngradeReason: string | null;
+  isMobileTiered: boolean;
+  vramBudgetMB: number;
   vendor: string;
   renderer: string;
   isSoftwareRenderer: boolean;
@@ -132,6 +137,11 @@ export const perfRuntime: PerfRuntimeSnapshot = {
   longTaskCount: 0,
   maxLongTaskMs: 0,
   activeTier: 3,
+  stableFrameStreak: 0,
+  thermalLocked: false,
+  thermalDowngradeReason: null,
+  isMobileTiered: false,
+  vramBudgetMB: 80,
   vendor: "unknown",
   renderer: "unknown",
   isSoftwareRenderer: false,
