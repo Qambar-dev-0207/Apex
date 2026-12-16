@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SEMANTIC_TOKENS } from "./tokens";
 import {
   BlockStateSkin,
   DRAWER_DATA,
@@ -9,11 +10,64 @@ import {
   StepBlockSpec,
 } from "./dioramaWorld";
 
-const INK_BLACK = "#151B28";
-const PAPER_CREAM = "#F4F1EA";
-const PAPER_KRAFT = "#EAE3D2";
-const PENCIL_GREY = "#525760";
-const RED_PEN = "#B91C2E";
+const INK_BLACK = SEMANTIC_TOKENS.ink.primary;
+const PAPER_CREAM = SEMANTIC_TOKENS.paper.base;
+const PAPER_KRAFT = SEMANTIC_TOKENS.paper.tint;
+const PENCIL_GREY = SEMANTIC_TOKENS.ink.pencil;
+const RED_PEN = SEMANTIC_TOKENS.red.ink;
+const COBALT_INK = SEMANTIC_TOKENS.cobalt.ink;
+const COBALT_WASH = SEMANTIC_TOKENS.cobalt.wash;
+const AMBER_HL = SEMANTIC_TOKENS.amber.highlighter;
+const AMBER_TEXT = SEMANTIC_TOKENS.amber.textSafe;
+const GREEN_INK = SEMANTIC_TOKENS.green.ink;
+const GREEN_HL = SEMANTIC_TOKENS.green.highlighter;
+const GREEN_WASH = SEMANTIC_TOKENS.green.wash;
+const GREEN_TEXT = SEMANTIC_TOKENS.green.textSafe;
+const VIOLET_INK = SEMANTIC_TOKENS.violet.ink;
+const VIOLET_HL = SEMANTIC_TOKENS.violet.highlighter;
+
+/**
+ * Baked chisel-tip highlighter mark (multiply at ~60%, skewed ends, 2-3px streak banding,
+ * darker overlap caps at start/end). Static on CanvasTextures = zero per-frame overdraw.
+ */
+export function drawChiselHighlighter2D(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  x1: number,
+  centerY: number,
+  height: number,
+  colorHex: string,
+  alpha = 0.6
+): void {
+  const skew = height * 0.24;
+  const topY = centerY - height * 0.5;
+  const botY = centerY + height * 0.5;
+
+  ctx.save();
+  ctx.globalCompositeOperation = "multiply";
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = colorHex;
+  ctx.beginPath();
+  ctx.moveTo(x0 + skew, topY);
+  ctx.lineTo(x1 + skew, topY + 1.2);
+  ctx.lineTo(x1 - skew * 0.6, botY);
+  ctx.lineTo(x0 - skew * 0.8, botY - 1.0);
+  ctx.closePath();
+  ctx.fill();
+
+  // Overlapping nib pool at stroke ends (darker multiply pass)
+  ctx.globalAlpha = Math.min(0.85, alpha * 0.38);
+  ctx.fillRect(x0 - 2, topY + 1, 7, height - 2);
+  ctx.fillRect(x1 - 5, topY + 1, 7, height - 2);
+
+  // Longitudinal 2-3px chisel bristle streaks
+  ctx.globalAlpha = 0.14;
+  ctx.fillStyle = INK_BLACK;
+  for (let sy = topY + 3; sy < botY - 2; sy += 4.5) {
+    ctx.fillRect(x0 + 2, sy, Math.max(8, x1 - x0 - 4), 1.3);
+  }
+  ctx.restore();
+}
 
 function makeCrispTex(canvas: HTMLCanvasElement): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
@@ -30,7 +84,7 @@ function drawPaperBase(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  bg = PAPER_CREAM,
+  bg: string = PAPER_CREAM,
   ruled = true
 ) {
   ctx.fillStyle = bg;
@@ -98,14 +152,21 @@ export function buildStepBlockTopTexture(
   const isFailed = skin === "failed";
   const isRestored = skin === "restored";
 
-  const bg = isVerified ? "#181E2B" : isFailed ? "#F6EAEB" : PAPER_CREAM;
-  const fg = isVerified ? PAPER_CREAM : isPlanned ? PENCIL_GREY : INK_BLACK;
+  // 12-14% semantic tinted paper washes (not flat black slabs; keeps saturation well <= 12% budget)
+  const bg = isVerified || isRestored
+    ? GREEN_WASH
+    : isFailed
+    ? SEMANTIC_TOKENS.red.wash
+    : isRunning
+    ? COBALT_WASH
+    : PAPER_CREAM;
+  const fg = isPlanned ? PENCIL_GREY : INK_BLACK;
 
-  drawPaperBase(ctx, w, h, bg, !isVerified);
+  drawPaperBase(ctx, w, h, bg, true);
 
   // Crease fold line across lower third (paper-craft origami fold hint)
   ctx.save();
-  ctx.strokeStyle = isVerified ? "rgba(244,241,234,0.16)" : "rgba(82,87,96,0.22)";
+  ctx.strokeStyle = isVerified || isRestored ? "rgba(19, 102, 63, 0.25)" : "rgba(82,87,96,0.22)";
   ctx.setLineDash([8, 6]);
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -114,9 +175,15 @@ export function buildStepBlockTopTexture(
   ctx.stroke();
   ctx.restore();
 
-  // Outer border: dashed pencil on planned/restored, bold solid ink otherwise
+  // Outer border: semantic stroke + dashed planned cue
   ctx.save();
-  ctx.strokeStyle = isFailed ? RED_PEN : fg;
+  ctx.strokeStyle = isFailed
+    ? RED_PEN
+    : isVerified || isRestored
+    ? GREEN_TEXT
+    : isRunning
+    ? COBALT_INK
+    : fg;
   ctx.lineWidth = isPlanned ? 3.5 : 5;
   if (isPlanned) ctx.setLineDash([14, 10]);
   ctx.strokeRect(12, 12, w - 24, h - 24);
@@ -125,15 +192,15 @@ export function buildStepBlockTopTexture(
   // Masking tape strip on top-left corner edge
   drawTapeStrip(ctx, 78, 22, 92, 24, -0.09);
 
-  // Diagonal hatch progress band during "running"
+  // Diagonal cobalt harness hatch progress band during "running"
   if (isRunning && fillScalar > 0.02) {
     ctx.save();
     ctx.beginPath();
     ctx.rect(14, 14, (w - 28) * Math.min(1, fillScalar), h - 28);
     ctx.clip();
-    ctx.fillStyle = "rgba(21, 27, 40, 0.14)";
+    ctx.fillStyle = "rgba(30, 63, 216, 0.14)";
     ctx.fillRect(14, 14, w - 28, h - 28);
-    ctx.strokeStyle = "rgba(21, 27, 40, 0.35)";
+    ctx.strokeStyle = "rgba(30, 63, 216, 0.36)";
     ctx.lineWidth = 2.5;
     for (let sx = -h; sx < w + h; sx += 18) {
       ctx.beginPath();
@@ -145,13 +212,13 @@ export function buildStepBlockTopTexture(
   }
 
   // Step numeral badge + readable step label (crisp high-contrast glyph size)
-  ctx.fillStyle = fg;
+  ctx.fillStyle = isRunning ? COBALT_INK : isVerified || isRestored ? GREEN_TEXT : fg;
   ctx.font = '700 44px "IBM Plex Mono", ui-monospace, monospace';
   ctx.textBaseline = "alphabetic";
   ctx.fillText(`0${spec.id}`, 34, 92);
 
   // Separator line
-  ctx.strokeStyle = isVerified ? "rgba(244,241,234,0.28)" : "rgba(21,27,40,0.25)";
+  ctx.strokeStyle = isVerified || isRestored ? "rgba(19,102,63,0.3)" : "rgba(20,17,15,0.25)";
   ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(34, 110);
@@ -164,15 +231,16 @@ export function buildStepBlockTopTexture(
   ctx.fillText(spec.label, 34, 200);
 
   // Sub-route foot note matching model kind ("local" | "cloud")
-  ctx.fillStyle = isVerified ? "rgba(244,241,234,0.82)" : isFailed ? RED_PEN : PENCIL_GREY;
+  ctx.fillStyle = isFailed ? RED_PEN : isVerified || isRestored ? GREEN_TEXT : PENCIL_GREY;
   ctx.font = '600 24px "IBM Plex Mono", ui-monospace, monospace';
   ctx.fillText(spec.route, 36, 314);
 
-  // Verified ink tick stamp
+  // Verified/Restored green chisel highlight + tick stamp (redundant color + shape cue)
   if (isVerified || isRestored) {
+    drawChiselHighlighter2D(ctx, w - 128, w - 32, 294, 42, GREEN_HL, 0.56);
     ctx.save();
-    ctx.strokeStyle = isVerified ? PAPER_CREAM : INK_BLACK;
-    ctx.lineWidth = 7;
+    ctx.strokeStyle = GREEN_TEXT;
+    ctx.lineWidth = 8;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
@@ -240,12 +308,24 @@ export function buildBlockSideTexture(skin: BlockStateSkin): THREE.CanvasTexture
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
 
-  const bg = skin === "verified" ? "#1E2534" : skin === "failed" ? "#F0D5D8" : "#E5DEC9";
+  const bg =
+    skin === "verified" || skin === "restored"
+      ? GREEN_WASH
+      : skin === "failed"
+      ? SEMANTIC_TOKENS.red.wash
+      : skin === "running"
+      ? COBALT_WASH
+      : PAPER_KRAFT;
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
   // Horizontal cardboard flute / fold center line
-  ctx.strokeStyle = skin === "verified" ? "rgba(244,241,234,0.22)" : "rgba(21,27,40,0.28)";
+  ctx.strokeStyle =
+    skin === "verified" || skin === "restored"
+      ? "rgba(19, 102, 63, 0.28)"
+      : skin === "running"
+      ? "rgba(30, 63, 216, 0.25)"
+      : "rgba(20, 17, 15, 0.24)";
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(0, h * 0.5);
@@ -253,7 +333,10 @@ export function buildBlockSideTexture(skin: BlockStateSkin): THREE.CanvasTexture
   ctx.stroke();
 
   // Subtle diagonal ballpoint shadow hatch
-  ctx.strokeStyle = skin === "verified" ? "rgba(244,241,234,0.12)" : "rgba(21,27,40,0.12)";
+  ctx.strokeStyle =
+    skin === "verified" || skin === "restored"
+      ? "rgba(19, 102, 63, 0.14)"
+      : "rgba(20, 17, 15, 0.12)";
   ctx.lineWidth = 2;
   for (let x = -h; x < w + h; x += 14) {
     ctx.beginPath();
@@ -262,14 +345,24 @@ export function buildBlockSideTexture(skin: BlockStateSkin): THREE.CanvasTexture
     ctx.stroke();
   }
 
-  ctx.strokeStyle = skin === "failed" ? RED_PEN : INK_BLACK;
+  ctx.strokeStyle =
+    skin === "failed"
+      ? RED_PEN
+      : skin === "verified" || skin === "restored"
+      ? GREEN_TEXT
+      : skin === "running"
+      ? COBALT_INK
+      : INK_BLACK;
   ctx.lineWidth = 4;
   ctx.strokeRect(2, 2, w - 4, h - 4);
   return makeCrispTex(canvas);
 }
 
-/** Small masking-tape badge texture for "local" or "cloud". */
-export function buildTapeBadgeTexture(route: ModelRouteKind): THREE.CanvasTexture {
+/** Small masking-tape badge texture for "local" or "cloud" (violet highlight in Shot 04 only). */
+export function buildTapeBadgeTexture(
+  route: ModelRouteKind,
+  violetHighlight = false
+): THREE.CanvasTexture {
   const w = 256;
   const h = 96;
   const canvas = document.createElement("canvas");
@@ -277,13 +370,17 @@ export function buildTapeBadgeTexture(route: ModelRouteKind): THREE.CanvasTextur
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
 
-  ctx.fillStyle = route === "local" ? "#E8DFC8" : "#F4F1EA";
+  const useViolet = route === "cloud" && violetHighlight;
+  ctx.fillStyle = route === "local" ? "#E8DFC8" : useViolet ? SEMANTIC_TOKENS.violet.wash : PAPER_CREAM;
   ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = INK_BLACK;
+  if (useViolet) {
+    drawChiselHighlighter2D(ctx, 28, w - 28, h / 2, 46, VIOLET_HL, 0.58);
+  }
+  ctx.strokeStyle = useViolet ? VIOLET_INK : INK_BLACK;
   ctx.lineWidth = 4;
   ctx.strokeRect(3, 3, w - 6, h - 6);
 
-  ctx.fillStyle = INK_BLACK;
+  ctx.fillStyle = useViolet ? SEMANTIC_TOKENS.violet.textSafe : INK_BLACK;
   ctx.font = '700 42px "IBM Plex Mono", ui-monospace, monospace';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -291,7 +388,7 @@ export function buildTapeBadgeTexture(route: ModelRouteKind): THREE.CanvasTextur
   return makeCrispTex(canvas);
 }
 
-/** Manila luggage tag texture for SNAP 01 / SNAP 02 / SNAP 03. */
+/** Manila luggage tag texture for SNAP 01 / SNAP 02 / SNAP 03 (amber chisel highlighter). */
 export function buildLuggageTagTexture(
   label: "SNAP 01" | "SNAP 02" | "SNAP 03"
 ): THREE.CanvasTexture {
@@ -305,12 +402,15 @@ export function buildLuggageTagTexture(
   ctx.fillStyle = PAPER_KRAFT;
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = INK_BLACK;
+  // Baked multiply amber highlighter swash behind SNAP label
+  drawChiselHighlighter2D(ctx, 52, w - 18, h / 2, 54, AMBER_HL, 0.62);
+
+  ctx.strokeStyle = AMBER_TEXT;
   ctx.lineWidth = 4.5;
   ctx.strokeRect(4, 4, w - 8, h - 8);
 
   // Eyelet punch hole on left
-  ctx.fillStyle = "#B8A889";
+  ctx.fillStyle = AMBER_HL;
   ctx.beginPath();
   ctx.arc(34, h / 2, 13, 0, Math.PI * 2);
   ctx.fill();
@@ -367,12 +467,12 @@ export function buildFileTileTexture(opts: {
 
   if (opts.restored) {
     ctx.save();
-    ctx.fillStyle = PAPER_KRAFT;
+    ctx.fillStyle = GREEN_WASH;
     ctx.fillRect(w - 248, 16, 224, 52);
-    ctx.strokeStyle = INK_BLACK;
+    ctx.strokeStyle = GREEN_INK;
     ctx.lineWidth = 4;
     ctx.strokeRect(w - 248, 16, 224, 52);
-    ctx.fillStyle = INK_BLACK;
+    ctx.fillStyle = GREEN_TEXT;
     ctx.font = '800 32px "IBM Plex Mono", ui-monospace, monospace';
     ctx.fillText("RESTORED", w - 216, 44);
     ctx.restore();
@@ -401,8 +501,11 @@ export function buildFileTileTexture(opts: {
     ctx.stroke();
   }
 
-  // Line 2 (inked across editProgress 0.5..1.0; struck in red when failed)
+  // Line 2 (inked across editProgress 0.5..1.0; struck in red when failed; green chisel highlighted when restored)
   const p2 = Math.min(1, Math.max(0, (opts.editProgress - 0.35) / 0.65));
+  if (opts.restored && !opts.failed) {
+    drawChiselHighlighter2D(ctx, 78, 496, y2 - 12, 38, GREEN_HL, 0.56);
+  }
   ctx.fillStyle = opts.failed ? RED_PEN : p2 > 0.05 || opts.restored ? INK_BLACK : PENCIL_GREY;
   ctx.fillText(FILE_TILE_DATA.lines[1], 84, y2);
 
@@ -425,9 +528,10 @@ export function buildFileTileTexture(opts: {
     ctx.fillText(FILE_TILE_DATA.failAnnotation, 84, 356);
     ctx.restore();
   } else if (opts.restored) {
+    drawChiselHighlighter2D(ctx, 640, 728, 328, 40, GREEN_HL, 0.55);
     ctx.save();
-    ctx.strokeStyle = INK_BLACK;
-    ctx.lineWidth = 5;
+    ctx.strokeStyle = GREEN_TEXT;
+    ctx.lineWidth = 6;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
@@ -441,7 +545,7 @@ export function buildFileTileTexture(opts: {
   return makeCrispTex(canvas);
 }
 
-/** Front nameplate for `backups/harness_ts/` drawer. */
+/** Front nameplate for `backups/harness_ts/` drawer (cobalt APEX infrastructure). */
 export function buildDrawerFaceTexture(): THREE.CanvasTexture {
   const w = 512;
   const h = 192;
@@ -450,17 +554,17 @@ export function buildDrawerFaceTexture(): THREE.CanvasTexture {
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
 
-  ctx.fillStyle = "#E1D7BE";
+  ctx.fillStyle = PAPER_KRAFT;
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = INK_BLACK;
-  ctx.lineWidth = 5;
+  ctx.strokeStyle = COBALT_INK;
+  ctx.lineWidth = 5.5;
   ctx.strokeRect(4, 4, w - 8, h - 8);
 
-  // Cream label slip taped to front of drawer
-  ctx.fillStyle = PAPER_CREAM;
+  // Tinted cobalt wash label slip taped to front of drawer
+  ctx.fillStyle = COBALT_WASH;
   ctx.fillRect(42, 36, w - 84, 118);
-  ctx.strokeStyle = INK_BLACK;
+  ctx.strokeStyle = COBALT_INK;
   ctx.lineWidth = 3.5;
   ctx.strokeRect(42, 36, w - 84, 118);
   drawTapeStrip(ctx, 56, 44, 48, 18, -0.45);
@@ -474,7 +578,7 @@ export function buildDrawerFaceTexture(): THREE.CanvasTexture {
   return makeCrispTex(canvas);
 }
 
-/** Manila folder tab texture (`01`..`04`). */
+/** Manila folder tab texture (`01`..`04`) with amber highlighter on active CKPT tab. */
 export function buildDrawerTabTex(
   tab: (typeof DRAWER_DATA.tabs)[number],
   highlighted: boolean
@@ -486,13 +590,16 @@ export function buildDrawerTabTex(
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
 
-  ctx.fillStyle = highlighted ? INK_BLACK : PAPER_KRAFT;
+  ctx.fillStyle = highlighted ? PAPER_CREAM : PAPER_KRAFT;
   ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = INK_BLACK;
-  ctx.lineWidth = 4;
+  if (highlighted) {
+    drawChiselHighlighter2D(ctx, 10, w - 10, h / 2, 58, AMBER_HL, 0.7);
+  }
+  ctx.strokeStyle = highlighted ? AMBER_TEXT : COBALT_INK;
+  ctx.lineWidth = 4.5;
   ctx.strokeRect(2, 2, w - 4, h - 4);
 
-  ctx.fillStyle = highlighted ? PAPER_CREAM : INK_BLACK;
+  ctx.fillStyle = INK_BLACK;
   ctx.font = '700 44px "IBM Plex Mono", ui-monospace, monospace';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -500,7 +607,7 @@ export function buildDrawerTabTex(
   return makeCrispTex(canvas);
 }
 
-/** Verify Gate top arch banner texture (`VERIFY`) or stamp plate (`REJECTED`). */
+/** Verify Gate top arch banner texture (`VERIFY`) or stamp plate (`REJECTED`) or station (`SNAPSHOT`/`RUN`/`RESTORE`). */
 export function buildGateSignTexture(
   text: string,
   variant: "arch" | "rejected" | "station"
@@ -513,7 +620,7 @@ export function buildGateSignTexture(
   const ctx = canvas.getContext("2d")!;
 
   if (variant === "rejected") {
-    ctx.fillStyle = "#FDF0F1";
+    ctx.fillStyle = SEMANTIC_TOKENS.red.wash;
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = RED_PEN;
     ctx.lineWidth = 8;
@@ -521,9 +628,13 @@ export function buildGateSignTexture(
     ctx.fillStyle = RED_PEN;
     ctx.font = '800 54px "IBM Plex Mono", ui-monospace, monospace';
   } else {
-    ctx.fillStyle = PAPER_CREAM;
+    const isCopyArc = text.includes("copy2");
+    ctx.fillStyle = isCopyArc ? PAPER_CREAM : COBALT_WASH;
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = INK_BLACK;
+    if (isCopyArc) {
+      drawChiselHighlighter2D(ctx, 26, w - 26, h / 2, 46, AMBER_HL, 0.58);
+    }
+    ctx.strokeStyle = isCopyArc ? AMBER_TEXT : COBALT_INK;
     ctx.lineWidth = 5;
     ctx.strokeRect(5, 5, w - 10, h - 10);
     ctx.fillStyle = INK_BLACK;

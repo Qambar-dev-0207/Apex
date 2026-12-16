@@ -357,8 +357,8 @@ export function EndCardSheetScene({ enabled }: { enabled: boolean }) {
                       <path
                         d="M 4 17 Q 55 11, 112 16 T 214 14 M 8 22 Q 80 25, 152 21 T 210 23"
                         fill="none"
-                        stroke="#1B2436"
-                        strokeOpacity="0.22"
+                        stroke="#1E3FD8"
+                        strokeOpacity="0.32"
                         strokeWidth="6"
                         strokeLinecap="round"
                       />

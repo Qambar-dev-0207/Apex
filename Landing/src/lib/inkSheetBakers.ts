@@ -23,9 +23,12 @@ import {
   drawFigureLoop,
   drawInkCalloutBox,
   drawJitteredTextRun,
+  drawSheetChiselHighlighter,
   drawWavyUnderline,
   drawWrappedJitteredText,
+  paletteToCss,
 } from "./inkPipeline";
+import { SEMANTIC_TOKENS } from "./tokens";
 import { MARGIN_X, PAGE_H, PAGE_W, RULE_PITCH, RectBox, ruleBaselineY } from "./sheetTemplate";
 
 export const CONTACT_TAPED_LABEL_PX = { x: 222, y: 46, w: 148, h: 46 } as const;
@@ -47,7 +50,7 @@ function drawPunchHoles(
   protectedRects: RectBox[]
 ): void {
   ctx.save();
-  ctx.strokeStyle = "#000000";
+  ctx.strokeStyle = paletteToCss("ink");
   ctx.lineWidth = 2.2;
   for (const hy of [118, 344, 570]) {
     ctx.beginPath();
@@ -65,7 +68,7 @@ function drawCheckmark(
   protectedRects: RectBox[]
 ): void {
   ctx.save();
-  ctx.strokeStyle = "#000000";
+  ctx.strokeStyle = paletteToCss("green");
   ctx.lineWidth = 5;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -85,8 +88,8 @@ function drawHandAsterisk(
   protectedRects: RectBox[]
 ): void {
   ctx.save();
-  ctx.strokeStyle = "#000000";
-  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = paletteToCss("amber");
+  ctx.lineWidth = 2.6;
   ctx.lineCap = "round";
   for (const ang of [0, Math.PI / 3, (2 * Math.PI) / 3]) {
     ctx.beginPath();
@@ -114,10 +117,10 @@ export async function bakeEvidenceSheetInk(
     seedId: `evidence-${item.id}`,
     dstW: PAGE_W,
     dstH: PAGE_H,
-    drawPass: (ctx, protectedRects) => {
+    drawPass: (ctx, protectedRects, hlCtx) => {
       drawPunchHoles(ctx, protectedRects);
 
-      // Header strip inside top exposed edge (y=0..104 visible when fanned behind stack)
+      // Header strip inside top exposed edge (cobalt APEX attribution)
       const headerY = 68;
       drawJitteredTextRun(
         ctx,
@@ -128,6 +131,7 @@ export async function bakeEvidenceSheetInk(
           fontFamily: PEN_DISPLAY_FAMILY,
           fontSize: 34,
           seedKey: `${item.id}:code`,
+          palette: "cobalt",
           unevenCaps: true,
           poolingBlobs: true,
         },
@@ -143,6 +147,7 @@ export async function bakeEvidenceSheetInk(
           fontFamily: PEN_PRINT_FAMILY,
           fontSize: 27,
           seedKey: `${item.id}:src`,
+          palette: "cobalt",
           textAlign: "right",
           halfAmplitude: true,
         },
@@ -167,7 +172,7 @@ export async function bakeEvidenceSheetInk(
       );
 
       if (options?.drawPenMarks) {
-        drawFigureLoop(ctx, figRect, `${item.id}:fig`, protectedRects);
+        drawFigureLoop(ctx, figRect, `${item.id}:fig`, protectedRects, "green");
       }
 
       // Label starts WELL clear of the figure loop's right outer margin (+56px beyond figure bbox)
@@ -236,14 +241,38 @@ export async function bakeEvidenceSheetInk(
             ctx,
             { x: 126 + preW - 2, y: ruleBaselineY(3) - 27, w: tokW + 4, h: 34 },
             `${item.id}:countbox`,
-            protectedRects
+            protectedRects,
+            "amber"
           );
         }
       }
 
+      // Honest caveat highlight: static chisel amber highlighter band + amber wavy underline + green verified checkmark
+      if (hlCtx) {
+        drawSheetChiselHighlighter(
+          hlCtx,
+          122,
+          PAGE_W - 188,
+          lastBaselineY - 10,
+          30,
+          `${item.id}:caveat-hl`,
+          SEMANTIC_TOKENS.amber.highlighter,
+          0.62
+        );
+      }
+
       const underlineY = Math.min(PAGE_H - 74, lastBaselineY + 11);
       if (options?.drawPenMarks) {
-        drawWavyUnderline(ctx, 126, PAGE_W - 190, underlineY, `${item.id}:caveat`, true, protectedRects);
+        drawWavyUnderline(
+          ctx,
+          126,
+          PAGE_W - 190,
+          underlineY,
+          `${item.id}:caveat`,
+          true,
+          protectedRects,
+          "amber"
+        );
         drawCheckmark(ctx, PAGE_W - 134, PAGE_H - 96, protectedRects);
       }
 
@@ -306,7 +335,7 @@ export async function bakeContactSheetInk(qr: QrMatrixResult): Promise<BakedShee
         protectedRects
       );
 
-      // Taped Cream Paper Label for CONTACT (substrate drawn in shader via uTapedLabelRect)
+      // Taped Cobalt-Lettered Paper Label for CONTACT
       drawJitteredTextRun(
         ctx,
         CONTACT_LABEL,
@@ -316,6 +345,7 @@ export async function bakeContactSheetInk(qr: QrMatrixResult): Promise<BakedShee
           fontFamily: PEN_DISPLAY_FAMILY,
           fontSize: 30,
           seedKey: "contact:labeltag",
+          palette: "cobalt",
           textAlign: "center",
           unevenCaps: true,
         },
@@ -341,7 +371,7 @@ export async function bakeContactSheetInk(qr: QrMatrixResult): Promise<BakedShee
       const rows = getContactRows(true);
       rows.forEach((row, idx) => {
         const baselineY = CONTACT_ROW_BASELINES_PX[idx] ?? ruleBaselineY(2 + idx);
-        // Label in uneven hand-lettered caps (PEN DISPLAY)
+        // Label in uneven hand-lettered caps (cobalt harness accent)
         drawJitteredTextRun(
           ctx,
           row.label,
@@ -351,12 +381,13 @@ export async function bakeContactSheetInk(qr: QrMatrixResult): Promise<BakedShee
             fontFamily: PEN_DISPLAY_FAMILY,
             fontSize: 27,
             seedKey: `contact:lbl:${row.id}`,
+            palette: "cobalt",
             unevenCaps: true,
           },
           protectedRects
         );
 
-        // Value in legible PEN PRINT (compact jitter so URLs & email OCR >= 90%)
+        // Value in legible dark PEN PRINT (compact jitter so URLs & email OCR >= 90%)
         const valRect = drawJitteredTextRun(
           ctx,
           row.displayValue,
@@ -366,13 +397,14 @@ export async function bakeContactSheetInk(qr: QrMatrixResult): Promise<BakedShee
             fontFamily: PEN_PRINT_FAMILY,
             fontSize: 33,
             seedKey: `contact:val:${row.id}`,
+            palette: "ink",
             halfAmplitude: true,
             poolingBlobs: true,
           },
           protectedRects
         );
 
-        // Hand-drawn squiggle underline beneath each clickable link (with extra clearance below descenders like q/g/p)
+        // Cobalt hand-drawn squiggle underline beneath each clickable link
         drawWavyUnderline(
           ctx,
           valRect.x,
@@ -380,7 +412,8 @@ export async function bakeContactSheetInk(qr: QrMatrixResult): Promise<BakedShee
           baselineY + 12,
           `contact:ul:${row.id}`,
           true,
-          protectedRects
+          protectedRects,
+          "cobalt"
         );
       });
 
@@ -399,7 +432,7 @@ export async function bakeContactSheetInk(qr: QrMatrixResult): Promise<BakedShee
       ctx.save();
       ctx.translate(822, 108);
       ctx.rotate(-0.08);
-      ctx.strokeStyle = "#000000";
+      ctx.strokeStyle = paletteToCss("ink");
       ctx.lineWidth = 3;
       ctx.strokeRect(-156, -40, 312, 80);
       ctx.lineWidth = 1.4;
@@ -407,7 +440,7 @@ export async function bakeContactSheetInk(qr: QrMatrixResult): Promise<BakedShee
       ctx.strokeRect(-149, -33, 298, 66);
       ctx.setLineDash([]);
 
-      ctx.fillStyle = "#000000";
+      ctx.fillStyle = paletteToCss("ink");
       ctx.font = `400 18px "${STAMP_FAMILY}", monospace`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -419,13 +452,13 @@ export async function bakeContactSheetInk(qr: QrMatrixResult): Promise<BakedShee
 
       // 5. Crisp Geometric QR Slip (exempt from bleed blur via qrProtectedRect!)
       ctx.save();
-      ctx.strokeStyle = "#000000";
+      ctx.strokeStyle = paletteToCss("ink");
       ctx.lineWidth = 2.6;
       ctx.strokeRect(slipX, slipY, slipW, slipH);
       for (let r = 0; r < qr.size; r++) {
         for (let c = 0; c < qr.size; c++) {
           if (qr.modules[r * qr.size + c]) {
-            ctx.fillStyle = "#000000";
+            ctx.fillStyle = paletteToCss("ink");
             ctx.fillRect(
               qrOriginX + quiet + c * modSize,
               qrOriginY + quiet + r * modSize,
@@ -438,7 +471,7 @@ export async function bakeContactSheetInk(qr: QrMatrixResult): Promise<BakedShee
       ctx.restore();
       protectedRects.push({ x: slipX - 6, y: slipY - 6, w: slipW + 12, h: slipH + 12 });
 
-      // QR caption in PEN DISPLAY / PEN PRINT (zero mono on sheet!)
+      // QR caption in PEN DISPLAY / PEN PRINT (cobalt attribution)
       drawJitteredTextRun(
         ctx,
         "SCAN SOURCE REPO",
@@ -448,6 +481,7 @@ export async function bakeContactSheetInk(qr: QrMatrixResult): Promise<BakedShee
           fontFamily: PEN_DISPLAY_FAMILY,
           fontSize: 24,
           seedKey: "contact:qrtitle",
+          palette: "cobalt",
           textAlign: "center",
           unevenCaps: true,
         },
@@ -515,6 +549,7 @@ export async function bakeTornScrapInkSheet(scrapId = 0): Promise<BakedSheetResu
           fontFamily: PEN_DISPLAY_FAMILY,
           fontSize: 38,
           seedKey: `scrap:${scrapId}:hdr`,
+          palette: "red",
           unevenCaps: true,
           poolingBlobs: true,
         },
@@ -529,6 +564,7 @@ export async function bakeTornScrapInkSheet(scrapId = 0): Promise<BakedSheetResu
           fontFamily: PEN_PRINT_FAMILY,
           fontSize: 36,
           seedKey: `scrap:${scrapId}:l0`,
+          palette: "ink",
           halfAmplitude: true,
         },
         protectedRects
@@ -542,6 +578,7 @@ export async function bakeTornScrapInkSheet(scrapId = 0): Promise<BakedSheetResu
           fontFamily: PEN_PRINT_FAMILY,
           fontSize: 36,
           seedKey: `scrap:${scrapId}:l1`,
+          palette: "red",
           halfAmplitude: true,
         },
         protectedRects
@@ -567,28 +604,34 @@ export async function bakeCleanSnap03InkSheet(): Promise<BakedSheetResult> {
         "RESTORED COPY // SNAP 03",
         52,
         ruleBaselineY(-1),
-        { fontFamily: PEN_DISPLAY_FAMILY, fontSize: 32, seedKey: "snap03:hdr", unevenCaps: true },
+        {
+          fontFamily: PEN_DISPLAY_FAMILY,
+          fontSize: 32,
+          seedKey: "snap03:hdr",
+          palette: "green",
+          unevenCaps: true,
+        },
         protectedRects
       );
 
-      // Stamp CKPT 03 CLEAN in Special Elite
+      // Stamp CKPT 03 CLEAN in green Special Elite
       ctx.save();
       ctx.translate(856, 62);
       ctx.rotate(-0.04);
-      ctx.strokeStyle = "#000000";
+      ctx.strokeStyle = paletteToCss("green");
       ctx.lineWidth = 2.8;
       ctx.strokeRect(-116, -24, 232, 48);
       ctx.font = `400 22px "${STAMP_FAMILY}", monospace`;
-      ctx.fillStyle = "#000000";
+      ctx.fillStyle = paletteToCss("green");
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(`CKPT ${REWIND_TARGET_TAB} CLEAN`, 0, 1);
       ctx.restore();
       protectedRects.push({ x: 730, y: 30, w: 252, h: 66 });
 
-      // Task graph spine + node footprints
+      // Task graph spine + node footprints (cobalt APEX graph)
       ctx.save();
-      ctx.strokeStyle = "#000000";
+      ctx.strokeStyle = paletteToCss("cobalt");
       ctx.lineWidth = 3.2;
       ctx.beginPath();
       ctx.moveTo(160, 344);
@@ -597,7 +640,7 @@ export async function bakeCleanSnap03InkSheet(): Promise<BakedSheetResult> {
 
       const xs = [160, 336, 512, 688, 864];
       REWIND_NODE_LABELS.forEach((lbl, i) => {
-        ctx.strokeStyle = "#000000";
+        ctx.strokeStyle = i <= 3 ? paletteToCss("green") : paletteToCss("ink");
         ctx.lineWidth = 2.8;
         ctx.strokeRect(xs[i] - 58, 294, 116, 100);
         protectedRects.push({ x: xs[i] - 60, y: 292, w: 120, h: 104 });
@@ -680,11 +723,18 @@ export async function bakeTabInkSheet(label: string, ringed: boolean): Promise<B
         label,
         64,
         62,
-        { fontFamily: PEN_DISPLAY_FAMILY, fontSize: 42, seedKey: `tab:${label}`, textAlign: "center", halfAmplitude: true },
+        {
+          fontFamily: PEN_DISPLAY_FAMILY,
+          fontSize: 42,
+          seedKey: `tab:${label}`,
+          palette: ringed ? "amber" : "ink",
+          textAlign: "center",
+          halfAmplitude: true,
+        },
         protectedRects
       );
       if (ringed) {
-        drawFigureLoop(ctx, r, `tab-ring:${label}`, protectedRects);
+        drawFigureLoop(ctx, r, `tab-ring:${label}`, protectedRects, "amber");
       }
       return { safeZones: [] };
     },
@@ -704,7 +754,14 @@ export async function bakeArcBadgeInkSheet(): Promise<BakedSheetResult> {
         REWIND_ARC_LABEL,
         160,
         58,
-        { fontFamily: PEN_PRINT_FAMILY, fontSize: 36, seedKey: "arc:lbl", textAlign: "center", halfAmplitude: true },
+        {
+          fontFamily: PEN_PRINT_FAMILY,
+          fontSize: 36,
+          seedKey: "arc:lbl",
+          palette: "cobalt",
+          textAlign: "center",
+          halfAmplitude: true,
+        },
         protectedRects
       );
       return { safeZones: [] };

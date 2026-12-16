@@ -10,6 +10,7 @@ import {
 } from "../../lib/dioramaMaterials";
 import { BlockStateSkin, StepBlockSpec } from "../../lib/dioramaWorld";
 import { getPerfFlags } from "../../lib/perfFlags";
+import { SEMANTIC_TOKENS } from "../../lib/tokens";
 import { PaperBoxEdges, PaperPlaneEdges } from "./PaperPrimitives";
 import { InkBurstVfx, PaperDustVfx } from "./DioramaVfx";
 
@@ -22,6 +23,8 @@ export interface StepBlockAssetProps {
   restoreProgress?: number;
   /** 0..1 lift override for cloud blocks; defaults to raised for cloud in gallery */
   cloudLift?: number;
+  /** Shot 04 ONLY: tint cloud paper cutout, strings, and tape badge with semantic violet */
+  violetCloud?: boolean;
   showSnapTag?: boolean;
   showModelBadge?: boolean;
   /** 0..1 ink-burst progress on impact transitions (fail/verified/pinned) */
@@ -41,6 +44,7 @@ export function StepBlockAsset({
   runProgress = 0.68,
   restoreProgress = 0.78,
   cloudLift,
+  violetCloud = false,
   showSnapTag = false,
   showModelBadge = true,
   vfxBurst = 0.72,
@@ -60,7 +64,10 @@ export function StepBlockAsset({
     [spec, skin, bucketedRun]
   );
   const sideTex = useMemo(() => buildBlockSideTexture(skin), [skin]);
-  const tapeTex = useMemo(() => buildTapeBadgeTexture(spec.route), [spec.route]);
+  const tapeTex = useMemo(
+    () => buildTapeBadgeTexture(spec.route, violetCloud && isCloud),
+    [spec.route, violetCloud, isCloud]
+  );
   const snapTex = useMemo(
     () => (spec.snapTag ? buildLuggageTagTexture(spec.snapTag) : null),
     [spec.snapTag]
@@ -149,7 +156,16 @@ export function StepBlockAsset({
     [sideMat, topMat]
   );
 
-  const edgeColor = skin === "failed" ? "#B91C2E" : isPlanned ? "#525760" : "#151B28";
+  const edgeColor =
+    skin === "failed"
+      ? SEMANTIC_TOKENS.red.ink
+      : skin === "verified" || isRestored
+        ? SEMANTIC_TOKENS.green.textSafe
+        : skin === "running"
+          ? SEMANTIC_TOKENS.cobalt.ink
+          : isPlanned
+            ? SEMANTIC_TOKENS.ink.pencil
+            : SEMANTIC_TOKENS.ink.primary;
   const tileCenterY = 0.2 * bodyScaleY + effectiveLift;
 
   return (
@@ -223,18 +239,25 @@ export function StepBlockAsset({
 
         {/* Right Output Peg (+X) & Left Input Socket (-X) */}
         <mesh geometry={pegGeo} position={[0.55, 0, 0]}>
-          <meshBasicMaterial color={skin === "verified" ? "#151B28" : "#D6CEB8"} toneMapped={false} />
+          <meshBasicMaterial
+            color={
+              skin === "verified" || isRestored
+                ? SEMANTIC_TOKENS.green.ink
+                : "#D6CEB8"
+            }
+            toneMapped={false}
+          />
         </mesh>
         <mesh geometry={socketGeo} position={[-0.504, 0, 0]}>
-          <meshBasicMaterial color="#151B28" side={THREE.DoubleSide} toneMapped={false} />
+          <meshBasicMaterial color={SEMANTIC_TOKENS.ink.primary} side={THREE.DoubleSide} toneMapped={false} />
         </mesh>
 
-        {/* Pushpin (pinned state) */}
+        {/* Pushpin (pinned state — cobalt APEX pin cap) */}
         {isPinned && (
           <group position={[0.36, 0.24, -0.22]}>
             <mesh position={[0, 0.05, 0]}>
               <cylinderGeometry args={[0.052, 0.036, 0.045, 14]} />
-              <meshBasicMaterial color="#151B28" toneMapped={false} />
+              <meshBasicMaterial color={SEMANTIC_TOKENS.cobalt.ink} toneMapped={false} />
             </mesh>
             <mesh position={[0, 0, 0]}>
               <cylinderGeometry args={[0.01, 0.01, 0.08, 8]} />
@@ -243,28 +266,46 @@ export function StepBlockAsset({
           </group>
         )}
 
-        {/* Hand-Cut Layered Paper Cloud + 3 Hair Strings (cloud route) */}
+        {/* Hand-Cut Layered Paper Cloud + 3 Hair Strings (cloud route; violet tint in Shot 04 ONLY) */}
         {isCloud && showModelBadge && (
           <group>
             <lineSegments geometry={stringGeo}>
-              <lineBasicMaterial color="#525760" transparent opacity={0.78} />
+              <lineBasicMaterial
+                color={violetCloud ? SEMANTIC_TOKENS.violet.ink : "#525760"}
+                transparent
+                opacity={violetCloud ? 0.88 : 0.78}
+              />
             </lineSegments>
             {/* Layered Cloud Cutout at top of 3 strings */}
             <group position={[0, 0.72, 0]}>
               <mesh position={[0, 0, 0]}>
                 <boxGeometry args={[0.84, 0.18, 0.42]} />
-                <meshBasicMaterial color="#F4F1EA" toneMapped={false} />
+                <meshBasicMaterial
+                  color={violetCloud ? SEMANTIC_TOKENS.violet.wash : "#F4F1EA"}
+                  toneMapped={false}
+                />
               </mesh>
               <mesh position={[-0.24, 0.07, 0]}>
                 <boxGeometry args={[0.34, 0.14, 0.36]} />
-                <meshBasicMaterial color="#F4F1EA" toneMapped={false} />
+                <meshBasicMaterial
+                  color={violetCloud ? SEMANTIC_TOKENS.violet.wash : "#F4F1EA"}
+                  toneMapped={false}
+                />
               </mesh>
               <mesh position={[0.2, 0.09, 0]}>
                 <boxGeometry args={[0.38, 0.16, 0.36]} />
-                <meshBasicMaterial color="#F4F1EA" toneMapped={false} />
+                <meshBasicMaterial
+                  color={violetCloud ? SEMANTIC_TOKENS.violet.wash : "#F4F1EA"}
+                  toneMapped={false}
+                />
               </mesh>
               {/* Crisp ink border on cloud silhouette */}
-              <PaperBoxEdges width={0.84} height={0.18} depth={0.42} color="#151B28" />
+              <PaperBoxEdges
+                width={0.84}
+                height={0.18}
+                depth={0.42}
+                color={violetCloud ? SEMANTIC_TOKENS.violet.ink : "#151B28"}
+              />
               {/* "cloud" tape badge on paper cloud face */}
               <mesh position={[0, 0, 0.215]}>
                 <planeGeometry args={[0.42, 0.15]} />

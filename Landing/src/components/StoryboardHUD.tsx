@@ -204,7 +204,6 @@ export default function StoryboardHUD({
   const burnTextMuted = inLetterbox
     ? "text-[rgba(244,241,234,0.78)]"
     : "text-[rgba(17,17,17,0.75)]";
-  const burnRed = inLetterbox ? "text-[#FF6B7A]" : "text-[#B91C2E]";
 
   return (
     <>
@@ -269,12 +268,13 @@ export default function StoryboardHUD({
             className="inline-flex items-center gap-2 min-h-[44px] font-display text-[24px] tracking-tight text-[#111111] cursor-pointer"
           >
             <span>APEX</span>
-            <span className="hidden sm:inline font-mono-label text-[13px] font-medium uppercase tabular-slashed text-[rgba(17,17,17,0.72)]">
+            <span className="hidden sm:inline-flex items-center gap-1.5 font-mono-label text-[13px] font-medium uppercase tabular-slashed text-[rgba(17,17,17,0.72)]">
+              <span aria-hidden="true" className="inline-block w-1.5 h-1.5 rounded-full bg-[#1E3FD8]" />
               / REEL 01
             </span>
           </button>
 
-          {/* Preserved Nav Links (active mark uses ink only — red reserved strictly for Shots 05-06) */}
+          {/* Preserved Nav Links (cobalt indicator underline on active) */}
           <nav aria-label="Primary storyboard navigation" className="hidden lg:flex items-center gap-5">
             {SHOT_NAV_ITEMS.map((item) => {
               const isActive = activeIndex === item.shotIndex;
@@ -285,8 +285,8 @@ export default function StoryboardHUD({
                   onClick={() => scrollToShot(item.shotIndex)}
                   className={`relative inline-flex items-center min-h-[44px] px-1 font-mono-label text-[13px] font-medium cursor-pointer transition-colors ${
                     isActive
-                      ? "text-[#111111] underline underline-offset-4 decoration-2"
-                      : "text-[rgba(17,17,17,0.72)] hover:text-[#111111]"
+                      ? "text-[#14110F] underline underline-offset-4 decoration-2 decoration-[#1E3FD8]"
+                      : "text-[rgba(17,17,17,0.72)] hover:text-[#14110F]"
                   }`}
                 >
                   {item.label}
@@ -416,25 +416,49 @@ export default function StoryboardHUD({
             </div>
             {activeIndex >= 2 && activeIndex <= 3 && (
               <span
-                ref={ckptRef}
-                className={`font-mono-label text-[13px] leading-tight font-medium uppercase tabular-slashed whitespace-nowrap ${burnTextMuted}`}
+                className={`inline-flex items-center gap-1.5 font-mono-label text-[13px] leading-tight font-medium uppercase tabular-slashed whitespace-nowrap border-b-2 border-[#FFC94A] pb-[1px] ${burnTextMuted}`}
               >
-                CKPT 0{getCheckpointCounter(getEffectiveProgress())}
+                <span aria-hidden="true" className="inline-block w-1.5 h-1.5 rounded-full bg-[#FFC94A] border border-[#8A5A00]" />
+                <span ref={ckptRef}>CKPT 0{getCheckpointCounter(getEffectiveProgress())}</span>
               </span>
             )}
             {activeIndex === 4 && (
-              <span className={`font-mono-label text-[13px] leading-tight font-medium uppercase tracking-wide whitespace-nowrap ${burnRed}`}>
-                VERIFY FAILED
+              <span
+                className={`inline-flex items-center gap-1.5 font-mono-label text-[13px] leading-tight font-medium uppercase tracking-wide whitespace-nowrap border-b-2 ${
+                  inLetterbox ? "border-[#FF6B7A]" : "border-[#B91C2E]"
+                } pb-[1px] ${burnText}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`inline-block w-1.5 h-1.5 rounded-full ${inLetterbox ? "bg-[#FF6B7A]" : "bg-[#B91C2E]"}`}
+                />
+                <span>VERIFY FAILED</span>
               </span>
             )}
             {activeIndex === 5 && (
               <span
                 data-hud-rewind-status={shot06Restored ? "restored" : "restoring"}
-                className={`font-mono-label text-[13px] leading-tight font-medium uppercase tracking-wide tabular-slashed whitespace-nowrap ${
-                  shot06Restored ? burnText : burnRed
-                }`}
+                className={`inline-flex items-center gap-1.5 font-mono-label text-[13px] leading-tight font-medium uppercase tracking-wide tabular-slashed whitespace-nowrap border-b-2 pb-[1px] ${
+                  shot06Restored
+                    ? inLetterbox
+                      ? "border-[#7BE0A1]"
+                      : "border-[#1F9D63]"
+                    : inLetterbox
+                      ? "border-[#FF6B7A]"
+                      : "border-[#B91C2E]"
+                } ${burnText}`}
               >
-                {shot06Restored ? REWIND_HUD_RESTORED : REWIND_HUD_RESTORING}
+                <span
+                  aria-hidden="true"
+                  className={`inline-block w-1.5 h-1.5 rounded-full ${
+                    shot06Restored
+                      ? "bg-[#1F9D63]"
+                      : inLetterbox
+                        ? "bg-[#FF6B7A]"
+                        : "bg-[#B91C2E]"
+                  }`}
+                />
+                <span>{shot06Restored ? REWIND_HUD_RESTORED : REWIND_HUD_RESTORING}</span>
               </span>
             )}
           </div>

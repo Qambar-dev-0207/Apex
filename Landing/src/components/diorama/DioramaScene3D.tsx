@@ -22,6 +22,7 @@ import { getShotState } from "../../lib/shots";
 import { getRewindBeat } from "../../lib/rewind";
 import { updateShotSync } from "../../lib/shotSyncStore";
 import { penAudio } from "../../lib/penAudio";
+import { SEMANTIC_TOKENS } from "../../lib/tokens";
 import { StepBlockAsset } from "./StepBlockAsset";
 import { BackupsDrawerAsset } from "./BackupsDrawerAsset";
 import { FileTileAsset } from "./FileTileAsset";
@@ -276,22 +277,22 @@ export function DioramaScene3D() {
         groupRef={anatomyGroupRef}
       />
 
-      {/* LAYER 2: HARNESS LANE Desk Mat & Station Signpost (SNAPSHOT in Shot 03 / RUN in Shot 04) */}
+      {/* LAYER 2: HARNESS LANE Desk Mat & Station Signpost (cobalt APEX rails/signs) */}
       {worldSnapshot.lane.visible && (
         <group position={[0, 0.008, worldSnapshot.shotIndex === 3 ? -0.02 : 0.08]}>
           <mesh rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[3.05, 0.56]} />
-            <meshBasicMaterial color="#EAE3D2" transparent opacity={0.58} toneMapped={false} />
+            <meshBasicMaterial color={SEMANTIC_TOKENS.cobalt.wash} transparent opacity={0.62} toneMapped={false} />
           </mesh>
           <group position={[0, 0.003, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <PaperPlaneEdges width={3.05} height={0.56} color="#151B28" opacity={0.35} />
+            <PaperPlaneEdges width={3.05} height={0.56} color={SEMANTIC_TOKENS.cobalt.ink} opacity={0.65} />
           </group>
 
           {worldSnapshot.lane.activeStation === "SNAPSHOT" && (
             <group position={[-0.02, 0.26, 0.02]}>
               <mesh position={[0, -0.14, 0]}>
                 <cylinderGeometry args={[0.014, 0.014, 0.28, 8]} />
-                <meshBasicMaterial color="#151B28" toneMapped={false} />
+                <meshBasicMaterial color={SEMANTIC_TOKENS.cobalt.ink} toneMapped={false} />
               </mesh>
               <mesh position={[0, 0.03, 0]}>
                 <boxGeometry args={[0.72, 0.21, 0.025]} />
@@ -301,7 +302,7 @@ export function DioramaScene3D() {
                 <planeGeometry args={[0.7, 0.195]} />
                 <meshBasicMaterial map={snapStationTex} toneMapped={false} />
               </mesh>
-              <PaperBoxEdges width={0.72} height={0.21} depth={0.025} color="#151B28" />
+              <PaperBoxEdges width={0.72} height={0.21} depth={0.025} color={SEMANTIC_TOKENS.cobalt.ink} />
             </group>
           )}
 
@@ -309,7 +310,7 @@ export function DioramaScene3D() {
             <group position={[-1.08, 0.24, 0.06]}>
               <mesh position={[0, -0.14, 0]}>
                 <cylinderGeometry args={[0.014, 0.014, 0.28, 8]} />
-                <meshBasicMaterial color="#151B28" toneMapped={false} />
+                <meshBasicMaterial color={SEMANTIC_TOKENS.cobalt.ink} toneMapped={false} />
               </mesh>
               <mesh position={[0, 0.03, 0]}>
                 <boxGeometry args={[0.56, 0.2, 0.025]} />
@@ -319,7 +320,7 @@ export function DioramaScene3D() {
                 <planeGeometry args={[0.54, 0.185]} />
                 <meshBasicMaterial map={runStationTex} toneMapped={false} />
               </mesh>
-              <PaperBoxEdges width={0.56} height={0.2} depth={0.025} color="#151B28" />
+              <PaperBoxEdges width={0.56} height={0.2} depth={0.025} color={SEMANTIC_TOKENS.cobalt.ink} />
             </group>
           )}
 
@@ -327,7 +328,7 @@ export function DioramaScene3D() {
             <group position={[-0.96, 0.44, -0.06]}>
               <mesh position={[0, -0.24, 0]}>
                 <cylinderGeometry args={[0.014, 0.014, 0.48, 8]} />
-                <meshBasicMaterial color="#151B28" toneMapped={false} />
+                <meshBasicMaterial color={SEMANTIC_TOKENS.cobalt.ink} toneMapped={false} />
               </mesh>
               <mesh position={[0, 0.03, 0]}>
                 <boxGeometry args={[0.66, 0.2, 0.025]} />
@@ -337,7 +338,7 @@ export function DioramaScene3D() {
                 <planeGeometry args={[0.64, 0.185]} />
                 <meshBasicMaterial map={restoreStationTex} toneMapped={false} />
               </mesh>
-              <PaperBoxEdges width={0.66} height={0.2} depth={0.025} color="#151B28" />
+              <PaperBoxEdges width={0.66} height={0.2} depth={0.025} color={SEMANTIC_TOKENS.cobalt.ink} />
             </group>
           )}
         </group>
@@ -380,6 +381,7 @@ export function DioramaScene3D() {
               runProgress={b.runProgress}
               restoreProgress={b.restoreProgress}
               cloudLift={b.cloudLift}
+              violetCloud={worldSnapshot.shotIndex === 3}
               showSnapTag={b.showSnapTag}
               showModelBadge={b.showModelBadge}
               vfxBurst={b.vfxBurst}
@@ -405,7 +407,7 @@ export function DioramaScene3D() {
               toneMapped={false}
             />
           </mesh>
-          <PaperBoxEdges width={0.38} height={0.02} depth={0.19} color="#151B28" />
+          <PaperBoxEdges width={0.38} height={0.02} depth={0.19} color={SEMANTIC_TOKENS.amber.textSafe} />
         </group>
       )}
 
@@ -470,6 +472,7 @@ export function DioramaScene3D() {
             start={[-0.98, 0.3, 0.62]}
             end={[0.42, 0.22, 0.68]}
             peakHeight={0.46}
+            color={SEMANTIC_TOKENS.cobalt.ink}
           />
           <group position={worldSnapshot.copyArcBadge.position}>
             <mesh>
@@ -480,7 +483,7 @@ export function DioramaScene3D() {
               <planeGeometry args={[0.76, 0.185]} />
               <meshBasicMaterial map={copyArcBadgeTex} toneMapped={false} />
             </mesh>
-            <PaperBoxEdges width={0.78} height={0.2} depth={0.022} color="#151B28" />
+            <PaperBoxEdges width={0.78} height={0.2} depth={0.022} color={SEMANTIC_TOKENS.cobalt.ink} />
           </group>
         </group>
       )}

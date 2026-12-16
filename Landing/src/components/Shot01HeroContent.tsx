@@ -1,5 +1,5 @@
 import { ExternalLink } from "lucide-react";
-import { INSTALL_COMMAND, REPO_URL, SHOTS } from "../lib/shots";
+import { INSTALL_COMMAND, REPO_URL } from "../lib/shots";
 import HeroCopyButton from "./HeroCopyButton";
 import HeroRunButton from "./HeroRunButton";
 
@@ -21,7 +21,9 @@ export default function Shot01HeroContent() {
       </h1>
 
       <p className="font-prose text-[13.5px] sm:text-[14.5px] text-[#33373E] min-h-[40px]">
-        {SHOTS[0].subline}
+        <span className="border-b-2 border-[#1E3FD8] pb-[1px]">APEX plans a task as a graph</span>
+        , <span className="hl-amber">snapshots</span> before edits, and{" "}
+        <span className="hl-green">restores clean files</span> on failure.
       </p>
 
       <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo } from "react";
 import { buildGateSignTexture } from "../../lib/dioramaMaterials";
 import { GATE_DATA } from "../../lib/dioramaWorld";
 import { getPerfFlags } from "../../lib/perfFlags";
+import { SEMANTIC_TOKENS } from "../../lib/tokens";
 import { PaperBoxEdges } from "./PaperPrimitives";
 import { InkBurstVfx } from "./DioramaVfx";
 
@@ -37,8 +38,16 @@ export function VerifyGateAsset({
   useEffect(() => () => rejTex.dispose(), [rejTex]);
 
   const armAngle = gateState === "pass" ? 0.68 : gateState === "fail" ? 0.0 : 0.12;
-  const postMatColor = gateState === "fail" ? "#F0D8DA" : "#F4F1EA";
-  const borderColor = gateState === "fail" ? "#B91C2E" : "#151B28";
+  const postMatColor =
+    gateState === "fail" ? SEMANTIC_TOKENS.red.wash : SEMANTIC_TOKENS.cobalt.wash;
+  const borderColor =
+    gateState === "fail" ? SEMANTIC_TOKENS.red.ink : SEMANTIC_TOKENS.cobalt.ink;
+  const lampColor =
+    gateState === "pass"
+      ? SEMANTIC_TOKENS.green.ink
+      : gateState === "fail"
+        ? SEMANTIC_TOKENS.red.ink
+        : "#D6CEB8";
   const bounceLift = gateState === "fail" ? Math.sin(stampBounce * Math.PI) * 0.14 : 0;
 
   return (
@@ -87,7 +96,13 @@ export function VerifyGateAsset({
         <mesh position={[0.56, 0, 0]}>
           <boxGeometry args={[1.12, 0.08, 0.05]} />
           <meshBasicMaterial
-            color={gateState === "fail" ? "#B91C2E" : "#151B28"}
+            color={
+              gateState === "fail"
+                ? SEMANTIC_TOKENS.red.ink
+                : gateState === "pass"
+                  ? SEMANTIC_TOKENS.green.textSafe
+                  : SEMANTIC_TOKENS.cobalt.ink
+            }
             toneMapped={false}
           />
         </mesh>
@@ -98,16 +113,28 @@ export function VerifyGateAsset({
         </mesh>
       </group>
 
-      {/* Pass State: Ink Tick Crest above Arch */}
+      {/* Passing / Fail Status Gate Lamp on Right Lintel Pier */}
+      <group position={[0.68, 1.24, 0.11]}>
+        <mesh rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.075, 0.075, 0.03, 16]} />
+          <meshBasicMaterial color={lampColor} toneMapped={false} />
+        </mesh>
+        <mesh position={[0, 0, 0.017]}>
+          <ringGeometry args={[0.07, 0.088, 16]} />
+          <meshBasicMaterial color={borderColor} toneMapped={false} />
+        </mesh>
+      </group>
+
+      {/* Pass State: Green Ink Tick Crest above Arch */}
       {gateState === "pass" && (
         <group position={[0.56, 1.48, 0.08]}>
           <mesh position={[-0.08, -0.02, 0]} rotation={[0, 0, -0.7]}>
             <boxGeometry args={[0.14, 0.036, 0.02]} />
-            <meshBasicMaterial color="#151B28" toneMapped={false} />
+            <meshBasicMaterial color={SEMANTIC_TOKENS.green.ink} toneMapped={false} />
           </mesh>
           <mesh position={[0.04, 0.03, 0]} rotation={[0, 0, 0.85]}>
             <boxGeometry args={[0.26, 0.036, 0.02]} />
-            <meshBasicMaterial color="#151B28" toneMapped={false} />
+            <meshBasicMaterial color={SEMANTIC_TOKENS.green.ink} toneMapped={false} />
           </mesh>
           <InkBurstVfx variant="pass" progress={0.68} position={[0, 0.02, 0]} scale={0.55} />
         </group>

@@ -10,6 +10,7 @@ import {
   buildStepBlockTopTexture,
   buildTapeBadgeTexture,
 } from "../../lib/dioramaMaterials";
+import { SEMANTIC_TOKENS } from "../../lib/tokens";
 import { PaperBoxEdges } from "./PaperPrimitives";
 
 export interface AnatomyBlockBeatProps {
@@ -82,11 +83,11 @@ export function AnatomyBlockBeat({
           <planeGeometry args={[0.98, 0.68]} />
           <meshBasicMaterial map={topTex} toneMapped={false} />
         </mesh>
-        <PaperBoxEdges width={1.0} height={0.28} depth={0.7} color="#151B28" />
+        <PaperBoxEdges width={1.0} height={0.28} depth={0.7} color={SEMANTIC_TOKENS.ink.primary} />
         {op > 0.04 && (
           <group>
             <lineSegments geometry={leaderGeo}>
-              <lineBasicMaterial color="#151B28" transparent opacity={op} />
+              <lineBasicMaterial color={SEMANTIC_TOKENS.cobalt.ink} transparent opacity={op} />
             </lineSegments>
             <mesh position={[1.02, 0.06, 0]}>
               <planeGeometry args={[0.6, 0.17]} />
@@ -102,7 +103,7 @@ export function AnatomyBlockBeat({
           <boxGeometry args={[1.12, 0.036, 0.82]} />
           <meshBasicMaterial color="#E5DEC9" toneMapped={false} />
         </mesh>
-        <PaperBoxEdges width={1.12} height={0.036} depth={0.82} color="#151B28" />
+        <PaperBoxEdges width={1.12} height={0.036} depth={0.82} color={SEMANTIC_TOKENS.cobalt.ink} />
         <mesh position={[-0.28, 0.022, 0.43]} rotation={[-Math.PI / 2, 0, -0.04]}>
           <planeGeometry args={[0.4, 0.15]} />
           <meshBasicMaterial map={localTex} toneMapped={false} />
@@ -110,7 +111,7 @@ export function AnatomyBlockBeat({
         {op > 0.04 && (
           <group>
             <lineSegments geometry={leaderGeo}>
-              <lineBasicMaterial color="#151B28" transparent opacity={op} />
+              <lineBasicMaterial color={SEMANTIC_TOKENS.cobalt.ink} transparent opacity={op} />
             </lineSegments>
             <mesh position={[1.05, 0.06, 0]}>
               <planeGeometry args={[0.68, 0.17]} />
@@ -130,11 +131,11 @@ export function AnatomyBlockBeat({
           <planeGeometry args={[0.48, 0.24]} />
           <meshBasicMaterial map={snapTex} toneMapped={false} />
         </mesh>
-        <PaperBoxEdges width={0.48} height={0.022} depth={0.24} color="#151B28" />
+        <PaperBoxEdges width={0.48} height={0.022} depth={0.24} color={SEMANTIC_TOKENS.amber.textSafe} />
         {op > 0.04 && (
           <group position={[-0.18, 0, -0.34]}>
             <lineSegments geometry={leaderGeo}>
-              <lineBasicMaterial color="#151B28" transparent opacity={op} />
+              <lineBasicMaterial color={SEMANTIC_TOKENS.amber.textSafe} transparent opacity={op} />
             </lineSegments>
             <mesh position={[1.03, 0.06, 0]}>
               <planeGeometry args={[0.62, 0.17]} />
@@ -148,20 +149,20 @@ export function AnatomyBlockBeat({
       <group position={[0, 0.02 + LAYER_OFFSETS[3] * ex, 0]}>
         <mesh rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[0.16, 0.22, 24]} />
-          <meshBasicMaterial color="#151B28" side={THREE.DoubleSide} toneMapped={false} />
+          <meshBasicMaterial color={SEMANTIC_TOKENS.green.ink} side={THREE.DoubleSide} toneMapped={false} />
         </mesh>
         <mesh position={[-0.04, 0.01, 0.02]} rotation={[-Math.PI / 2, 0, -0.68]}>
           <planeGeometry args={[0.11, 0.032]} />
-          <meshBasicMaterial color="#151B28" toneMapped={false} />
+          <meshBasicMaterial color={SEMANTIC_TOKENS.green.ink} toneMapped={false} />
         </mesh>
         <mesh position={[0.04, 0.01, -0.02]} rotation={[-Math.PI / 2, 0, 0.85]}>
           <planeGeometry args={[0.2, 0.032]} />
-          <meshBasicMaterial color="#151B28" toneMapped={false} />
+          <meshBasicMaterial color={SEMANTIC_TOKENS.green.ink} toneMapped={false} />
         </mesh>
         {op > 0.04 && (
           <group>
             <lineSegments geometry={leaderGeo}>
-              <lineBasicMaterial color="#151B28" transparent opacity={op} />
+              <lineBasicMaterial color={SEMANTIC_TOKENS.green.textSafe} transparent opacity={op} />
             </lineSegments>
             <mesh position={[1.02, 0.06, 0]}>
               <planeGeometry args={[0.6, 0.17]} />

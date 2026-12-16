@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { InkPaletteClass, SEMANTIC_TOKENS } from "./tokens";
 import {
   PAGE_H,
   PAGE_W,
@@ -8,10 +9,30 @@ import {
   rectsOverlap,
 } from "./sheetTemplate";
 
+export function paletteToCss(palette: InkPaletteClass = "ink"): string {
+  switch (palette) {
+    case "cobalt":
+      return SEMANTIC_TOKENS.cobalt.ink;
+    case "amber":
+      return SEMANTIC_TOKENS.amber.textSafe;
+    case "green":
+      return SEMANTIC_TOKENS.green.ink;
+    case "red":
+      return SEMANTIC_TOKENS.red.ink;
+    case "violet":
+      return SEMANTIC_TOKENS.violet.ink;
+    case "ink":
+    default:
+      return SEMANTIC_TOKENS.ink.primary;
+  }
+}
+
 export interface JitterTextOptions {
   fontFamily: string;
   fontSize: number;
   seedKey: string;
+  /** Semantic palette class ("ink" default, "cobalt", "amber", "green", "red", "violet") */
+  palette?: InkPaletteClass;
   /** Automatically halved for digits, URLs, and emails */
   halfAmplitude?: boolean;
   /** Hand-lettered uneven cap spacing multiplier boost */
@@ -54,7 +75,8 @@ export function drawJitteredTextRun(
   ctx.font = `400 ${opts.fontSize}px "${opts.fontFamily}", sans-serif`;
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
-  ctx.fillStyle = `rgba(0, 0, 0, ${opts.alpha ?? 1})`;
+  ctx.fillStyle = paletteToCss(opts.palette ?? "ink");
+  if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
 
   // Measure nominal glyph advances first
   const chars = Array.from(text);
@@ -209,7 +231,8 @@ export function drawFigureLoop(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   figRect: RectBox,
   seedKey: string,
-  outRects?: RectBox[]
+  outRects?: RectBox[],
+  palette: InkPaletteClass = "ink"
 ): void {
   const rng = createRng(`${seedKey}:loop`);
   const padX = 22;
@@ -220,7 +243,7 @@ export function drawFigureLoop(
   const ry = figRect.h * 0.5 + padY;
 
   ctx.save();
-  ctx.strokeStyle = "#000000";
+  ctx.strokeStyle = paletteToCss(palette);
   ctx.lineWidth = 3.2;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -258,11 +281,12 @@ export function drawWavyUnderline(
   y: number,
   seedKey: string,
   wavy = true,
-  outRects?: RectBox[]
+  outRects?: RectBox[],
+  palette: InkPaletteClass = "ink"
 ): void {
   const rng = createRng(`${seedKey}:u`);
   ctx.save();
-  ctx.strokeStyle = "#000000";
+  ctx.strokeStyle = paletteToCss(palette);
   ctx.lineWidth = 2.6;
   ctx.lineCap = "round";
   ctx.beginPath();
@@ -288,7 +312,8 @@ export function drawInkCalloutBox(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   rect: RectBox,
   seedKey: string,
-  outRects?: RectBox[]
+  outRects?: RectBox[],
+  palette: InkPaletteClass = "ink"
 ): void {
   const rng = createRng(`${seedKey}:box`);
   const x0 = rect.x - 3;
@@ -298,7 +323,7 @@ export function drawInkCalloutBox(
   const ov = 3;
 
   ctx.save();
-  ctx.strokeStyle = "#000000";
+  ctx.strokeStyle = paletteToCss(palette);
   ctx.lineWidth = 2.2;
   ctx.lineCap = "round";
   const drawEdge = (ax: number, ay: number, bx: number, by: number) => {
@@ -323,81 +348,202 @@ export function drawInkCalloutBox(
   }
 }
 
-/** Inline Worker script with reqId multiplexing & fast single-pass 0.7px Gaussian bleed + fibre threshold -> RG8! */
+/** Chisel-tip highlighter swash for baked 2D sheet layer (skewed ends, overlap pooling, streak-ready). */
+export function drawSheetChiselHighlighter(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  x0: number,
+  x1: number,
+  centerY: number,
+  height: number,
+  seedKey: string,
+  colorHex: string = SEMANTIC_TOKENS.amber.highlighter,
+  alpha = 0.62
+): void {
+  const rng = createRng(`${seedKey}:hl`);
+  const skew = height * 0.28;
+  const topY = centerY - height * 0.5;
+  const botY = centerY + height * 0.5;
+  const segs = 14;
+
+  ctx.save();
+  ctx.fillStyle = colorHex;
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.moveTo(x0 + skew, topY + (rng() - 0.5) * 2.2);
+  for (let i = 1; i <= segs; i++) {
+    const t = i / segs;
+    const x = x0 + skew + (x1 - x0) * t;
+    const y = topY + Math.sin(t * 7.2 + rng()) * 1.4 + (rng() - 0.5) * 1.1;
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(x1 - skew, botY + (rng() - 0.5) * 2.2);
+  for (let i = segs - 1; i >= 0; i--) {
+    const t = i / segs;
+    const x = x0 - skew + (x1 - x0) * t;
+    const y = botY + Math.cos(t * 6.5 + rng()) * 1.5 + (rng() - 0.5) * 1.1;
+    ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Inline Worker script with reqId multiplexing & fast single-pass 0.7px Gaussian bleed + optical multiply semantic RGBA8 pack! */
 const WORKER_SRC = `
-function packPixelBlock(sharpAlpha, srcW, srcH, dstW, dstH, lut, qrRect) {
-  const out = new Uint8Array(dstW * dstH * 2);
-  const hasQr = Boolean(qrRect);
-  const qx0 = hasQr ? qrRect.x : -1;
-  const qy0 = hasQr ? qrRect.y : -1;
-  const qx1 = hasQr ? qrRect.x + qrRect.w : -1;
-  const qy1 = hasQr ? qrRect.y + qrRect.h : -1;
+function srgbByteToLin(b) {
+  var c = b / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+function linToSrgbByte(v) {
+  var c = v < 0 ? 0 : v > 1 ? 1 : v;
+  var s = c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1.0 / 2.4) - 0.055;
+  return Math.max(0, Math.min(255, Math.round(s * 255)));
+}
+function packPixelBlock(sharpRgba, hlRgba, srcW, srcH, dstW, dstH, lut, qrRect) {
+  var out = new Uint8Array(dstW * dstH * 4);
+  for (var k = 0; k < dstW * dstH; k++) {
+    var o = k << 2;
+    out[o] = 255;
+    out[o + 1] = 255;
+    out[o + 2] = 255;
+    out[o + 3] = 0;
+  }
+  var hasQr = Boolean(qrRect);
+  var qx0 = hasQr ? qrRect.x : -1;
+  var qy0 = hasQr ? qrRect.y : -1;
+  var qx1 = hasQr ? qrRect.x + qrRect.w : -1;
+  var qy1 = hasQr ? qrRect.y + qrRect.h : -1;
+  var paperLin = [0.90466, 0.88029, 0.82279];
+  var inv255 = 1 / 255;
 
-  const inv255 = 1 / 255;
-  for (let y = 1; y < dstH - 1; y++) {
-    const sy = y * 2;
-    const ly = sy & 255;
-    const rowOff = sy * srcW;
-    const rowUp = rowOff - srcW;
-    const rowDn = rowOff + srcW;
-    const rowDn2 = rowDn + srcW;
-    for (let x = 1; x < dstW - 1; x++) {
-      const sx = x * 2;
-      const c0 = sharpAlpha[rowOff + sx];
-      const c1 = sharpAlpha[rowOff + sx + 1];
-      const c2 = sharpAlpha[rowDn + sx];
-      const c3 = sharpAlpha[rowDn + sx + 1];
+  for (var y = 1; y < dstH - 1; y++) {
+    var sy = y * 2;
+    var ly = sy & 255;
+    var rowOff = sy * srcW;
+    var rowUp = rowOff - srcW;
+    var rowDn = rowOff + srcW;
+    var rowDn2 = rowDn + srcW;
+    for (var x = 1; x < dstW - 1; x++) {
+      var sx = x * 2;
+      var i0 = (rowOff + sx) << 2;
+      var i1 = (rowOff + sx + 1) << 2;
+      var i2 = (rowDn + sx) << 2;
+      var i3 = (rowDn + sx + 1) << 2;
+      var c0 = sharpRgba[i0 + 3];
+      var c1 = sharpRgba[i1 + 3];
+      var c2 = sharpRgba[i2 + 3];
+      var c3 = sharpRgba[i3 + 3];
 
-      // Fast skip empty 2x2 cells whose 1px halo is also zero
-      const anyCenter = c0 | c1 | c2 | c3;
-      if (anyCenter === 0 &&
-          (sharpAlpha[rowUp + sx] | sharpAlpha[rowDn2 + sx] | sharpAlpha[rowOff + sx - 1] | sharpAlpha[rowOff + sx + 2]) === 0) {
+      var hc0 = hlRgba ? hlRgba[i0 + 3] : 0;
+      var hc1 = hlRgba ? hlRgba[i1 + 3] : 0;
+      var hc2 = hlRgba ? hlRgba[i2 + 3] : 0;
+      var hc3 = hlRgba ? hlRgba[i3 + 3] : 0;
+      var anyHl = hc0 | hc1 | hc2 | hc3;
+
+      var uIdx = (rowUp + sx) << 2;
+      var d2Idx = (rowDn2 + sx) << 2;
+      var lIdx = (rowOff + sx - 1) << 2;
+      var rIdx = (rowOff + sx + 2) << 2;
+      var anyCenter = c0 | c1 | c2 | c3;
+      if (anyCenter === 0 && anyHl === 0 &&
+          (sharpRgba[uIdx + 3] | sharpRgba[d2Idx + 3] | sharpRgba[lIdx + 3] | sharpRgba[rIdx + 3]) === 0) {
         continue;
       }
 
       if (hasQr && x >= qx0 && x <= qx1 && y >= qy0 && y <= qy1) {
-        const cov = (c0 + c1 + c2 + c3) >> 2;
-        const outIdx = (y * dstW + x) << 1;
-        out[outIdx] = cov;
-        out[outIdx + 1] = cov > 128 ? 225 : 0;
+        var qCov = ((c0 + c1 + c2 + c3) >> 2) * inv255;
+        if (qCov > 0.01) {
+          var qM = 1.0 - qCov * 0.96;
+          var qo = (y * dstW + x) << 2;
+          out[qo] = Math.round(qM * 255);
+          out[qo + 1] = Math.round(qM * 255);
+          out[qo + 2] = Math.round(qM * 255);
+          out[qo + 3] = Math.round(qCov * 255);
+        }
         continue;
       }
 
-      const sAvg = (c0 + c1 + c2 + c3) * (0.25 * inv255);
-      // 3x3 weighted spread around top-left 2x pixel (radius ~0.7px at 1x)
-      const blur = (
-        sharpAlpha[rowUp + sx - 1] + sharpAlpha[rowUp + sx] * 2 + sharpAlpha[rowUp + sx + 1] +
-        sharpAlpha[rowOff + sx - 1] * 2 + c0 * 4 + c1 * 2 +
-        sharpAlpha[rowDn + sx - 1] + c2 * 2 + c3
+      var fibre = lut[(ly << 8) + (sx & 255)];
+      var multR = 1.0, multG = 1.0, multB = 1.0, outA = 0.0;
+
+      if (anyHl > 0) {
+        var hCov = (hc0 + hc1 + hc2 + hc3) * (0.25 * inv255);
+        var hBest = i0;
+        if (hc1 > hc0) hBest = i1;
+        if (hc2 > hlRgba[hBest + 3]) hBest = i2;
+        if (hc3 > hlRgba[hBest + 3]) hBest = i3;
+        var streak = 0.80 + 0.22 * Math.sin(y * 1.15 + fibre * 2.4);
+        var effHl = Math.min(0.72, hCov * streak * (0.9 + fibre * 0.16));
+        var hrL = srgbByteToLin(hlRgba[hBest]);
+        var hgL = srgbByteToLin(hlRgba[hBest + 1]);
+        var hbL = srgbByteToLin(hlRgba[hBest + 2]);
+        multR *= (1.0 - effHl + effHl * hrL);
+        multG *= (1.0 - effHl + effHl * hgL);
+        multB *= (1.0 - effHl + effHl * hbL);
+        outA = Math.max(outA, effHl);
+      }
+
+      var sAvg = (c0 + c1 + c2 + c3) * (0.25 * inv255);
+      var ulIdx = ((rowUp + sx - 1) << 2) + 3;
+      var ucIdx = ((rowUp + sx) << 2) + 3;
+      var urIdx = ((rowUp + sx + 1) << 2) + 3;
+      var mlIdx = ((rowOff + sx - 1) << 2) + 3;
+      var blIdx = ((rowDn + sx - 1) << 2) + 3;
+      var blur = (
+        sharpRgba[ulIdx] + sharpRgba[ucIdx] * 2 + sharpRgba[urIdx] +
+        sharpRgba[mlIdx] * 2 + c0 * 4 + c1 * 2 +
+        sharpRgba[blIdx] + c2 * 2 + c3
       ) * (1 / (16 * 255));
+      var bAvg = Math.max(sAvg * 0.72, blur);
+      if (bAvg >= 0.015 || sAvg >= 0.015) {
+        var lo = 0.22 - fibre * 0.10;
+        var hi = 0.54 + fibre * 0.12;
+        var t = (bAvg - lo) / (hi - lo);
+        t = t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
+        var sCov = Math.max(sAvg * 0.94, t);
+        if (sCov >= 0.012) {
+          var rim = Math.max(0, sCov - sAvg * 0.85);
+          var drift = 0.88 + 0.12 * lut[(((y >> 2) & 255) << 8) + ((x >> 3) & 255)];
+          var density = Math.min(1.0, (0.78 + rim * 0.48) * drift);
+          var edgeScale = 1.0 / (0.86 + density * 0.30);
 
-      const bAvg = Math.max(sAvg * 0.72, blur);
-      if (bAvg < 0.015 && sAvg < 0.015) continue;
+          // Sample dominant semantic RGB across the 3x3 around sx,sy
+          var bestIdx = i0;
+          var bestA = c0;
+          var checkList = [i1, i2, i3, ulIdx - 3, ucIdx - 3, urIdx - 3, mlIdx - 3, blIdx - 3];
+          for (var b = 0; b < checkList.length; b++) {
+            var ci = checkList[b];
+            if (sharpRgba[ci + 3] > bestA) {
+              bestA = sharpRgba[ci + 3];
+              bestIdx = ci;
+            }
+          }
+          var tr = Math.min(1.0, Math.max(0.03, (srgbByteToLin(sharpRgba[bestIdx]) * edgeScale) / paperLin[0]));
+          var tg = Math.min(1.0, Math.max(0.03, (srgbByteToLin(sharpRgba[bestIdx + 1]) * edgeScale) / paperLin[1]));
+          var tb = Math.min(1.0, Math.max(0.03, (srgbByteToLin(sharpRgba[bestIdx + 2]) * edgeScale) / paperLin[2]));
+          multR = multR * (1.0 - sCov) + tr * sCov;
+          multG = multG * (1.0 - sCov) + tg * sCov;
+          multB = multB * (1.0 - sCov) + tb * sCov;
+          outA = Math.max(outA, sCov);
+        }
+      }
 
-      const fibre = lut[(ly << 8) + (sx & 255)];
-      const lo = 0.22 - fibre * 0.10;
-      const hi = 0.54 + fibre * 0.12;
-      let t = (bAvg - lo) / (hi - lo);
-      t = t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
-      const cov = Math.max(sAvg * 0.94, t);
-      if (cov < 0.012) continue;
-
-      const rim = Math.max(0, cov - sAvg * 0.85);
-      const drift = 0.88 + 0.12 * lut[(((y >> 2) & 255) << 8) + ((x >> 3) & 255)];
-      const density = Math.min(1.0, (0.78 + rim * 0.48) * drift);
-
-      const outIdx = (y * dstW + x) << 1;
-      out[outIdx] = Math.round(cov * 255);
-      out[outIdx + 1] = Math.round(density * 255);
+      if (outA >= 0.012) {
+        var o2 = (y * dstW + x) << 2;
+        out[o2] = linToSrgbByte(multR);
+        out[o2 + 1] = linToSrgbByte(multG);
+        out[o2 + 2] = linToSrgbByte(multB);
+        out[o2 + 3] = Math.min(255, Math.round(outA * 255));
+      }
     }
   }
   return out;
 }
 
 self.onmessage = function(e) {
-  const { reqId, sharpAlpha, srcW, srcH, dstW, dstH, lut, qrRect } = e.data;
-  const out = packPixelBlock(sharpAlpha, srcW, srcH, dstW, dstH, lut, qrRect);
-  self.postMessage({ reqId, outBuf: out.buffer }, [out.buffer]);
+  var d = e.data;
+  var out = packPixelBlock(d.sharpRgba, d.hlRgba, d.srcW, d.srcH, d.dstW, d.dstH, d.lut, d.qrRect);
+  self.postMessage({ reqId: d.reqId, outBuf: out.buffer }, [out.buffer]);
 };
 `;
 
@@ -428,8 +574,19 @@ function getInkWorker(): Worker | null {
   return sharedWorker;
 }
 
-function packRg8Sync(
-  sharpAlpha: Uint8Array,
+function srgbByteToLin(b: number): number {
+  const c = b / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+function linToSrgbByte(v: number): number {
+  const c = v < 0 ? 0 : v > 1 ? 1 : v;
+  const s = c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1.0 / 2.4) - 0.055;
+  return Math.max(0, Math.min(255, Math.round(s * 255)));
+}
+
+function packRgbaSync(
+  sharpRgba: Uint8ClampedArray | Uint8Array,
+  hlRgba: Uint8ClampedArray | Uint8Array | null,
   srcW: number,
   srcH: number,
   dstW: number,
@@ -437,12 +594,20 @@ function packRg8Sync(
   lut: Float32Array,
   qrRect?: RectBox
 ): Uint8Array {
-  const out = new Uint8Array(dstW * dstH * 2);
+  const out = new Uint8Array(dstW * dstH * 4);
+  for (let k = 0; k < dstW * dstH; k++) {
+    const o = k << 2;
+    out[o] = 255;
+    out[o + 1] = 255;
+    out[o + 2] = 255;
+    out[o + 3] = 0;
+  }
   const hasQr = Boolean(qrRect);
   const qx0 = qrRect ? qrRect.x : -1;
   const qy0 = qrRect ? qrRect.y : -1;
   const qx1 = qrRect ? qrRect.x + qrRect.w : -1;
   const qy1 = qrRect ? qrRect.y + qrRect.h : -1;
+  const paperLin = [0.90466, 0.88029, 0.82279];
   const inv255 = 1 / 255;
 
   for (let y = 1; y < dstH - 1; y++) {
@@ -454,59 +619,135 @@ function packRg8Sync(
     const rowDn2 = rowDn + srcW;
     for (let x = 1; x < dstW - 1; x++) {
       const sx = x * 2;
-      const c0 = sharpAlpha[rowOff + sx];
-      const c1 = sharpAlpha[rowOff + sx + 1];
-      const c2 = sharpAlpha[rowDn + sx];
-      const c3 = sharpAlpha[rowDn + sx + 1];
+      const i0 = (rowOff + sx) << 2;
+      const i1 = (rowOff + sx + 1) << 2;
+      const i2 = (rowDn + sx) << 2;
+      const i3 = (rowDn + sx + 1) << 2;
+      const c0 = sharpRgba[i0 + 3];
+      const c1 = sharpRgba[i1 + 3];
+      const c2 = sharpRgba[i2 + 3];
+      const c3 = sharpRgba[i3 + 3];
+
+      const hc0 = hlRgba ? hlRgba[i0 + 3] : 0;
+      const hc1 = hlRgba ? hlRgba[i1 + 3] : 0;
+      const hc2 = hlRgba ? hlRgba[i2 + 3] : 0;
+      const hc3 = hlRgba ? hlRgba[i3 + 3] : 0;
+      const anyHl = hc0 | hc1 | hc2 | hc3;
+
+      const uIdx = (rowUp + sx) << 2;
+      const d2Idx = (rowDn2 + sx) << 2;
+      const lIdx = (rowOff + sx - 1) << 2;
+      const rIdx = (rowOff + sx + 2) << 2;
       if (
         (c0 | c1 | c2 | c3) === 0 &&
-        (sharpAlpha[rowUp + sx] |
-          sharpAlpha[rowDn2 + sx] |
-          sharpAlpha[rowOff + sx - 1] |
-          sharpAlpha[rowOff + sx + 2]) ===
-          0
+        anyHl === 0 &&
+        (sharpRgba[uIdx + 3] | sharpRgba[d2Idx + 3] | sharpRgba[lIdx + 3] | sharpRgba[rIdx + 3]) === 0
       ) {
         continue;
       }
 
       if (hasQr && x >= qx0 && x <= qx1 && y >= qy0 && y <= qy1) {
-        const cov = (c0 + c1 + c2 + c3) >> 2;
-        const outIdx = (y * dstW + x) << 1;
-        out[outIdx] = cov;
-        out[outIdx + 1] = cov > 128 ? 225 : 0;
+        const qCov = ((c0 + c1 + c2 + c3) >> 2) * inv255;
+        if (qCov > 0.01) {
+          const qM = 1.0 - qCov * 0.96;
+          const qo = (y * dstW + x) << 2;
+          out[qo] = Math.round(qM * 255);
+          out[qo + 1] = Math.round(qM * 255);
+          out[qo + 2] = Math.round(qM * 255);
+          out[qo + 3] = Math.round(qCov * 255);
+        }
         continue;
       }
 
+      const fibre = lut[(ly << 8) + (sx & 255)];
+      let multR = 1.0;
+      let multG = 1.0;
+      let multB = 1.0;
+      let outA = 0.0;
+
+      if (anyHl > 0 && hlRgba) {
+        const hCov = (hc0 + hc1 + hc2 + hc3) * (0.25 * inv255);
+        let hBest = i0;
+        if (hc1 > hc0) hBest = i1;
+        if (hc2 > hlRgba[hBest + 3]) hBest = i2;
+        if (hc3 > hlRgba[hBest + 3]) hBest = i3;
+        const streak = 0.8 + 0.22 * Math.sin(y * 1.15 + fibre * 2.4);
+        const effHl = Math.min(0.72, hCov * streak * (0.9 + fibre * 0.16));
+        const hrL = srgbByteToLin(hlRgba[hBest]);
+        const hgL = srgbByteToLin(hlRgba[hBest + 1]);
+        const hbL = srgbByteToLin(hlRgba[hBest + 2]);
+        multR *= 1.0 - effHl + effHl * hrL;
+        multG *= 1.0 - effHl + effHl * hgL;
+        multB *= 1.0 - effHl + effHl * hbL;
+        outA = Math.max(outA, effHl);
+      }
+
       const sAvg = (c0 + c1 + c2 + c3) * (0.25 * inv255);
+      const ulIdx = ((rowUp + sx - 1) << 2) + 3;
+      const ucIdx = ((rowUp + sx) << 2) + 3;
+      const urIdx = ((rowUp + sx + 1) << 2) + 3;
+      const mlIdx = ((rowOff + sx - 1) << 2) + 3;
+      const blIdx = ((rowDn + sx - 1) << 2) + 3;
       const blur =
-        (sharpAlpha[rowUp + sx - 1] +
-          sharpAlpha[rowUp + sx] * 2 +
-          sharpAlpha[rowUp + sx + 1] +
-          sharpAlpha[rowOff + sx - 1] * 2 +
+        (sharpRgba[ulIdx] +
+          sharpRgba[ucIdx] * 2 +
+          sharpRgba[urIdx] +
+          sharpRgba[mlIdx] * 2 +
           c0 * 4 +
           c1 * 2 +
-          sharpAlpha[rowDn + sx - 1] +
+          sharpRgba[blIdx] +
           c2 * 2 +
           c3) *
         (1 / (16 * 255));
       const bAvg = Math.max(sAvg * 0.72, blur);
-      if (bAvg < 0.015 && sAvg < 0.015) continue;
+      if (bAvg >= 0.015 || sAvg >= 0.015) {
+        const lo = 0.22 - fibre * 0.1;
+        const hi = 0.54 + fibre * 0.12;
+        let t = (bAvg - lo) / (hi - lo);
+        t = t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
+        const sCov = Math.max(sAvg * 0.94, t);
+        if (sCov >= 0.012) {
+          const rim = Math.max(0, sCov - sAvg * 0.85);
+          const drift = 0.88 + 0.12 * lut[(((y >> 2) & 255) << 8) + ((x >> 3) & 255)];
+          const density = Math.min(1.0, (0.78 + rim * 0.48) * drift);
+          const edgeScale = 1.0 / (0.86 + density * 0.3);
 
-      const fibre = lut[(ly << 8) + (sx & 255)];
-      const lo = 0.22 - fibre * 0.1;
-      const hi = 0.54 + fibre * 0.12;
-      let t = (bAvg - lo) / (hi - lo);
-      t = t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
-      const cov = Math.max(sAvg * 0.94, t);
-      if (cov < 0.012) continue;
+          let bestIdx = i0;
+          let bestA = c0;
+          const checkList = [i1, i2, i3, ulIdx - 3, ucIdx - 3, urIdx - 3, mlIdx - 3, blIdx - 3];
+          for (let b = 0; b < checkList.length; b++) {
+            const ci = checkList[b];
+            if (sharpRgba[ci + 3] > bestA) {
+              bestA = sharpRgba[ci + 3];
+              bestIdx = ci;
+            }
+          }
+          const tr = Math.min(
+            1.0,
+            Math.max(0.03, (srgbByteToLin(sharpRgba[bestIdx]) * edgeScale) / paperLin[0])
+          );
+          const tg = Math.min(
+            1.0,
+            Math.max(0.03, (srgbByteToLin(sharpRgba[bestIdx + 1]) * edgeScale) / paperLin[1])
+          );
+          const tb = Math.min(
+            1.0,
+            Math.max(0.03, (srgbByteToLin(sharpRgba[bestIdx + 2]) * edgeScale) / paperLin[2])
+          );
+          multR = multR * (1.0 - sCov) + tr * sCov;
+          multG = multG * (1.0 - sCov) + tg * sCov;
+          multB = multB * (1.0 - sCov) + tb * sCov;
+          outA = Math.max(outA, sCov);
+        }
+      }
 
-      const rim = Math.max(0, cov - sAvg * 0.85);
-      const drift = 0.88 + 0.12 * lut[(((y >> 2) & 255) << 8) + ((x >> 3) & 255)];
-      const density = Math.min(1.0, (0.78 + rim * 0.48) * drift);
-
-      const outIdx = (y * dstW + x) << 1;
-      out[outIdx] = Math.round(cov * 255);
-      out[outIdx + 1] = Math.round(density * 255);
+      if (outA >= 0.012) {
+        const o2 = (y * dstW + x) << 2;
+        out[o2] = linToSrgbByte(multR);
+        out[o2 + 1] = linToSrgbByte(multG);
+        out[o2 + 2] = linToSrgbByte(multB);
+        out[o2 + 3] = Math.min(255, Math.round(outA * 255));
+      }
     }
   }
   return out;
@@ -520,15 +761,6 @@ function makeCanvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas {
   c.width = w;
   c.height = h;
   return c;
-}
-
-function extractAlphaChannel(rgba: Uint8ClampedArray): Uint8Array {
-  const len = rgba.length >> 2;
-  const alpha = new Uint8Array(len);
-  for (let i = 0; i < len; i++) {
-    alpha[i] = rgba[(i << 2) + 3];
-  }
-  return alpha;
 }
 
 export interface InkStainSpec {
@@ -712,7 +944,8 @@ export interface InkBakeRequest {
   qrProtectedRect?: RectBox;
   drawPass: (
     ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-    protectedRects: RectBox[]
+    protectedRects: RectBox[],
+    hlCtx?: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
   ) => {
     safeZones: RectBox[];
     underlineTail?: { x: number; y: number };
@@ -722,9 +955,9 @@ export interface InkBakeRequest {
 
 /**
  * Master Ink Pipeline baker:
- * 1. Draws vector ink/jitter layout onto 2x supersampled OffscreenCanvas
- * 2. Spreads ink via 0.7px Skia blur
- * 3. Packs via Blob Web Worker (or sync fallback) with anisotropic paper-fibre thresholding -> RG8 DataTexture
+ * 1. Draws vector ink/jitter layout (+ optional chisel highlighter layer) onto 2x OffscreenCanvas
+ * 2. Spreads ink via 0.7px Skia blur & applies paper-fibre threshold + semantic optical multiply
+ * 3. Packs via Blob Web Worker (or sync fallback) -> RGBA8 DataTexture (sRGB multiply + A=coverage)
  * 4. Builds companion deterministic stain RG8 DataTexture inside stain-safe margins
  */
 export async function bakeInkSheetRg8(req: InkBakeRequest): Promise<BakedSheetResult> {
@@ -741,26 +974,46 @@ export async function bakeInkSheetRg8(req: InkBakeRequest): Promise<BakedSheetRe
     const sCtx = sharpCanvas.getContext("2d", { willReadFrequently: true }) as
       | CanvasRenderingContext2D
       | OffscreenCanvasRenderingContext2D;
+    const hlCanvas = makeCanvas(srcW, srcH);
+    const hlCtx = hlCanvas.getContext("2d", { willReadFrequently: true }) as
+      | CanvasRenderingContext2D
+      | OffscreenCanvasRenderingContext2D;
     sCtx.clearRect(0, 0, srcW, srcH);
+    hlCtx.clearRect(0, 0, srcW, srcH);
     sCtx.save();
+    hlCtx.save();
     sCtx.scale(2, 2);
-    const meta = req.drawPass(sCtx, protectedRects);
+    hlCtx.scale(2, 2);
+    const meta = req.drawPass(sCtx, protectedRects, hlCtx);
     sCtx.restore();
+    hlCtx.restore();
 
     const sharpRgba = sCtx.getImageData(0, 0, srcW, srcH).data;
-    const sharpAlpha = extractAlphaChannel(sharpRgba);
+    const hlRgbaRaw = hlCtx.getImageData(0, 0, srcW, srcH).data;
+    let hasHl = false;
+    for (let i = 3; i < hlRgbaRaw.length; i += 4) {
+      if (hlRgbaRaw[i] !== 0) {
+        hasHl = true;
+        break;
+      }
+    }
     const lut = getPaperFibreLut();
 
-    let rg8Data: Uint8Array;
+    let rgbaData: Uint8Array;
     const worker = getInkWorker();
     if (worker) {
-      rg8Data = await new Promise<Uint8Array>((resolve) => {
+      rgbaData = await new Promise<Uint8Array>((resolve) => {
         const reqId = nextReqId++;
-        const sCopy = sharpAlpha.buffer.slice(0);
+        const sBuf = new Uint8Array(sharpRgba).buffer;
+        const hBuf = hasHl ? new Uint8Array(hlRgbaRaw).buffer : null;
+        const transfers: ArrayBuffer[] = [sBuf];
+        if (hBuf) transfers.push(hBuf);
         const timer = setTimeout(() => {
           if (pendingWorkerJobs.has(reqId)) {
             pendingWorkerJobs.delete(reqId);
-            resolve(packRg8Sync(sharpAlpha, srcW, srcH, dstW, dstH, lut, req.qrProtectedRect));
+            resolve(
+              packRgbaSync(sharpRgba, hasHl ? hlRgbaRaw : null, srcW, srcH, dstW, dstH, lut, req.qrProtectedRect)
+            );
           }
         }, 4000);
         pendingWorkerJobs.set(reqId, (buf) => {
@@ -770,7 +1023,8 @@ export async function bakeInkSheetRg8(req: InkBakeRequest): Promise<BakedSheetRe
         worker.postMessage(
           {
             reqId,
-            sharpAlpha: new Uint8Array(sCopy),
+            sharpRgba: new Uint8Array(sBuf),
+            hlRgba: hBuf ? new Uint8Array(hBuf) : null,
             srcW,
             srcH,
             dstW,
@@ -778,21 +1032,22 @@ export async function bakeInkSheetRg8(req: InkBakeRequest): Promise<BakedSheetRe
             lut,
             qrRect: req.qrProtectedRect ?? null,
           },
-          [sCopy]
+          transfers
         );
       });
     } else {
-      rg8Data = packRg8Sync(sharpAlpha, srcW, srcH, dstW, dstH, lut, req.qrProtectedRect);
+      rgbaData = packRgbaSync(sharpRgba, hasHl ? hlRgbaRaw : null, srcW, srcH, dstW, dstH, lut, req.qrProtectedRect);
     }
 
-    // Measure coverage ratio across output RG8 texture (> 1.5% proof)
+    // Measure coverage ratio across output RGBA8 texture (> 1.5% proof)
     let inkPx = 0;
     for (let i = 0; i < dstW * dstH; i++) {
-      if (rg8Data[i << 1] > 42) inkPx++;
+      if (rgbaData[(i << 2) + 3] > 42) inkPx++;
     }
     const inkCoverageRatio = inkPx / (dstW * dstH);
 
-    const inkTex = new THREE.DataTexture(rg8Data, dstW, dstH, THREE.RGFormat, THREE.UnsignedByteType);
+    const inkTex = new THREE.DataTexture(rgbaData, dstW, dstH, THREE.RGBAFormat, THREE.UnsignedByteType);
+    inkTex.colorSpace = THREE.SRGBColorSpace;
     inkTex.generateMipmaps = true;
     inkTex.minFilter = THREE.LinearMipmapLinearFilter;
     inkTex.magFilter = THREE.LinearFilter;
@@ -808,7 +1063,7 @@ export async function bakeInkSheetRg8(req: InkBakeRequest): Promise<BakedSheetRe
       smudgeTail: meta.smudgeTail,
     });
 
-    const vramBytes = Math.round(dstW * dstH * 2 * 1.333) + stains.vramBytes;
+    const vramBytes = Math.round(dstW * dstH * 4 * 1.333) + stains.vramBytes;
     const bakeMs = Number((performance.now() - t0).toFixed(2));
 
     return {
@@ -831,15 +1086,26 @@ export async function bakeInkSheetRg8(req: InkBakeRequest): Promise<BakedSheetRe
     ctx.clearRect(0, 0, dstW, dstH);
     const meta = req.drawPass(ctx, protectedRects);
     const rgba = ctx.getImageData(0, 0, dstW, dstH).data;
-    const out = new Uint8Array(dstW * dstH * 2);
+    const out = new Uint8Array(dstW * dstH * 4);
     let inkPx = 0;
     for (let i = 0; i < dstW * dstH; i++) {
-      const a = rgba[(i << 2) + 3];
-      out[i << 1] = a;
-      out[(i << 1) + 1] = a > 128 ? 220 : 0;
-      if (a > 42) inkPx++;
+      const o = i << 2;
+      const a = rgba[o + 3];
+      if (a > 0) {
+        const cov = a / 255;
+        out[o] = Math.round(255 * (1 - cov) + rgba[o] * cov);
+        out[o + 1] = Math.round(255 * (1 - cov) + rgba[o + 1] * cov);
+        out[o + 2] = Math.round(255 * (1 - cov) + rgba[o + 2] * cov);
+        out[o + 3] = a;
+        if (a > 42) inkPx++;
+      } else {
+        out[o] = 255;
+        out[o + 1] = 255;
+        out[o + 2] = 255;
+      }
     }
-    const inkTex = new THREE.DataTexture(out, dstW, dstH, THREE.RGFormat, THREE.UnsignedByteType);
+    const inkTex = new THREE.DataTexture(out, dstW, dstH, THREE.RGBAFormat, THREE.UnsignedByteType);
+    inkTex.colorSpace = THREE.SRGBColorSpace;
     inkTex.generateMipmaps = true;
     inkTex.minFilter = THREE.LinearMipmapLinearFilter;
     inkTex.magFilter = THREE.LinearFilter;
@@ -861,7 +1127,7 @@ export async function bakeInkSheetRg8(req: InkBakeRequest): Promise<BakedSheetRe
       overlapViolations: stains.overlapViolations,
       inkCoverageRatio: Number((inkPx / (dstW * dstH)).toFixed(4)),
       bakeMs,
-      vramBytes: Math.round(dstW * dstH * 2 * 1.333) + stains.vramBytes,
+      vramBytes: Math.round(dstW * dstH * 4 * 1.333) + stains.vramBytes,
       fallbackUsed: true,
     };
   }

@@ -19,13 +19,27 @@
     --paper: #F4F1EA;
     --paper-tint: #EAE5DA;
     --paper-grid: #D2D6DC;
-    --ink: #111111;
+    --ink: #14110F;
     --ink-soft: #33373E;
     --pencil: #525760;
     --pencil-line: #7B8089;
+    --cobalt-ink: #1E3FD8;
+    --cobalt-wash: #DCE0EE;
+    --cobalt-text: #1B38C2;
+    --amber-hl: #FFC94A;
+    --amber-wash: #F5EAD0;
+    --amber-text: #8A5A00;
+    --green-ink: #1F9D63;
+    --green-hl: #7BE0A1;
+    --green-wash: #D6E8DC;
+    --green-text: #13663F;
     --red-pen: #B91C2E;
-    --hairline: rgba(17, 17, 17, 0.16);
-    --hairline-strong: rgba(17, 17, 17, 0.85);
+    --red-wash: #EFE0E0;
+    --violet-ink: #6E4BD8;
+    --violet-hl: #C7B3FF;
+    --violet-wash: #E6E2F0;
+    --hairline: rgba(20, 17, 15, 0.16);
+    --hairline-strong: rgba(20, 17, 15, 0.85);
     --shadow-ink: 4px 4px 0 var(--ink);
     --ease-storyboard: cubic-bezier(0.16, 1, 0.3, 1);
   }
@@ -344,4 +358,52 @@ input:focus-visible,
   .ink-btn-primary:hover {
     transform: none !important;
   }
+}
+
+/* Chisel-tip marker highlighter swashes for DOM key terms (2-3px streak banding, uneven skewed ends) */
+.hl-amber,
+.hl-cobalt,
+.hl-green,
+.hl-red,
+.hl-violet {
+  color: var(--ink);
+  padding: 0.04em 0.28em;
+  border-radius: 2px;
+  clip-path: polygon(1.5% 8%, 99% 2%, 98% 92%, 0.5% 97%);
+  background-image: repeating-linear-gradient(
+    0deg,
+    transparent 0,
+    transparent 2px,
+    rgba(20, 17, 15, 0.045) 2px,
+    rgba(20, 17, 15, 0.045) 3px
+  );
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.hl-amber {
+  background-color: rgba(255, 201, 74, 0.62);
+}
+
+.hl-cobalt {
+  color: var(--cobalt-text);
+  background-color: var(--cobalt-wash);
+  border-bottom: 2px solid var(--cobalt-ink);
+}
+
+.hl-green {
+  background-color: rgba(123, 224, 161, 0.58);
+  border-bottom: 2px solid var(--green-text);
+}
+
+.hl-red {
+  color: var(--red-pen);
+  background-color: var(--red-wash);
+  border-bottom: 2px solid var(--red-pen);
+}
+
+.hl-violet {
+  color: var(--violet-ink);
+  background-color: var(--violet-wash);
+  border-bottom: 2px solid var(--violet-ink);
 }

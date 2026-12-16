@@ -46,6 +46,7 @@ export default function HeroSheetSurface({
   const tapeLeftRef = useRef<THREE.Mesh>(null);
   const tapeRightRef = useRef<THREE.Mesh>(null);
   const underlineRef = useRef<THREE.Line>(null);
+  const categoryUnderlineRef = useRef<THREE.Line>(null);
   const text1Ref = useRef<THREE.Mesh>(null);
   const textUndoesRef = useRef<THREE.Mesh>(null);
   const text2Ref = useRef<THREE.Mesh>(null);
@@ -83,6 +84,20 @@ export default function HeroSheetSurface({
     return new THREE.Line(geo, mat);
   }, []);
 
+  // Cobalt category-line underline under the first-screen category lead ("APEX plans a task as a graph")
+  const categoryUnderlineObj = useMemo(() => {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 12; i++) {
+      const t = i / 12;
+      const x = -1.34 + t * 1.18;
+      const wave = Math.sin(t * Math.PI * 1.5) * 0.004;
+      pts.push(new THREE.Vector3(x, 0.112 + wave, 0.005));
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineBasicMaterial({ color: "#1E3FD8", transparent: true, opacity: 1 });
+    return new THREE.Line(geo, mat);
+  }, []);
+
   useEffect(() => {
     return () => {
       line1Mat.dispose();
@@ -91,8 +106,10 @@ export default function HeroSheetSurface({
       subMat.dispose();
       underlineObj.geometry.dispose();
       (underlineObj.material as THREE.Material).dispose();
+      categoryUnderlineObj.geometry.dispose();
+      (categoryUnderlineObj.material as THREE.Material).dispose();
     };
-  }, [line1Mat, undoesMat, line2Mat, subMat, underlineObj]);
+  }, [line1Mat, undoesMat, line2Mat, subMat, underlineObj, categoryUnderlineObj]);
 
   // Update red underline curve geometry dynamically once "Undoes" Troika glyph width settles
   const updateUnderlineBounds = (width: number) => {
@@ -225,6 +242,11 @@ export default function HeroSheetSurface({
       underlineRef.current.geometry.setDrawRange(0, segs);
       (underlineRef.current.material as THREE.LineBasicMaterial).opacity = sheetFaceFade;
     }
+    if (categoryUnderlineRef.current) {
+      const catSegs = Math.round(clamp01((introT - 0.35) / 0.5) * 13);
+      categoryUnderlineRef.current.geometry.setDrawRange(0, catSegs);
+      (categoryUnderlineRef.current.material as THREE.LineBasicMaterial).opacity = sheetFaceFade * 0.9;
+    }
   });
 
   const handleCopy = async () => {
@@ -292,6 +314,9 @@ export default function HeroSheetSurface({
 
       {/* Red pen underline stroke drawn under "Undoes" after ink-in reveal */}
       <primitive ref={underlineRef} object={underlineObj} />
+
+      {/* Cobalt underline under the first-screen category lead */}
+      <primitive ref={categoryUnderlineRef} object={categoryUnderlineObj} />
 
       {/* Subhead (IBM Plex Mono subset + ink-in reveal) */}
       <Text
