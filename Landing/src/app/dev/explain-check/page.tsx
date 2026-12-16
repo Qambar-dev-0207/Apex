@@ -24,7 +24,16 @@ export default function ExplainCheckPage() {
     const p = Number((i * 0.025).toFixed(3));
     const shotState = getShotState(p);
     const w = evaluateDioramaWorld(shotState.activeIndex, shotState.localProgress);
-    const verb = w.active ? resolveVerb(w.shotIndex, w.lane.activeStation) : "STORYBOARD_CARD";
+    const verb =
+      w.active && w.shotIndex === 1 && w.harnessRig.showWrapVerbs
+        ? "WRAP (HARNESS)"
+        : w.active
+          ? resolveVerb(w.shotIndex, w.lane.activeStation)
+          : "STORYBOARD_CARD";
+    const rowLabels =
+      shotState.activeIndex === 0
+        ? ["AI agent"]
+        : w.visibleLabels;
     return {
       p,
       shotCode: shotState.shot.code,
@@ -32,8 +41,21 @@ export default function ExplainCheckPage() {
       localProgress: Number(shotState.localProgress.toFixed(3)),
       activeDiorama: w.active,
       verb,
-      visibleLabels: w.visibleLabels,
-      labelCount: w.visibleLabels.length,
+      visibleLabels: rowLabels,
+      labelCount: rowLabels.length,
+      tetherState: !w.harnessRig.visible
+        ? w.harnessRig.showAgentTag
+          ? "free (AI agent)"
+          : "—"
+        : w.harnessRig.penRested
+          ? "retract / rested"
+          : w.harnessRig.spoolWind > 0.05
+            ? `reeling (${Math.round(w.harnessRig.spoolWind * 100)}%)`
+            : w.harnessRig.tetherTaut >= 0.85
+              ? "TAUT (catch)"
+              : w.harnessRig.tetherClipped
+                ? "slack"
+                : "unclipped",
       blockSkins: w.blocks.map((b) => b.skin),
       gateState: w.verifyGate.gateState,
       fileState: w.fileTile.failed ? "failed" : w.fileTile.restored ? "restored" : w.fileTile.visible ? "clean" : "detaching",
@@ -98,6 +120,7 @@ export default function ExplainCheckPage() {
               <th className="p-2.5">Shot</th>
               <th className="p-2.5">Active Verb</th>
               <th className="p-2.5">Labels (N &lt;= 6)</th>
+              <th className="p-2.5">Tether / Rig</th>
               <th className="p-2.5">Block Skins (1..5)</th>
               <th className="p-2.5">Gate</th>
               <th className="p-2.5">File Tile</th>
@@ -113,10 +136,11 @@ export default function ExplainCheckPage() {
                 </td>
                 <td className="p-2 font-semibold whitespace-nowrap">{row.verb}</td>
                 <td className="p-2">
-                  {row.activeDiorama
+                  {row.visibleLabels.length > 0
                     ? `[${row.labelCount}] ${row.visibleLabels.join(" · ")}`
-                    : "— (Shot 01 / 07 / 08)"}
+                    : "— (Shot 07 / 08)"}
                 </td>
+                <td className="p-2 whitespace-nowrap">{row.tetherState}</td>
                 <td className="p-2">
                   {row.activeDiorama ? row.blockSkins.join(", ") : "—"}
                 </td>

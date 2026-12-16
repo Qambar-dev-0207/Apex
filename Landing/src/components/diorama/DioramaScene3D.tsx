@@ -30,6 +30,7 @@ import { VerifyGateAsset } from "./VerifyGateAsset";
 import { AnatomyBlockBeat } from "./AnatomyBlockBeat";
 import { DependencyCords } from "./DependencyCords";
 import { CopyArcTrailVfx } from "./DioramaVfx";
+import { HarnessRigAsset } from "./HarnessRigAsset";
 import { PaperBoxEdges, PaperPlaneEdges } from "./PaperPrimitives";
 
 declare global {
@@ -52,7 +53,11 @@ declare global {
  * Phase 2 implements Shot 02 (Anatomy + Plan Sheet + Folding Blocks + Cords + Pushpins)
  * and Shot 03 (Snapshot Tags + backups/harness_ts/ Drawer + Disk Copy).
  */
-export function DioramaScene3D() {
+export function DioramaScene3D({
+  penPositionRef,
+}: {
+  penPositionRef: React.RefObject<THREE.Group | null>;
+}) {
   const { size } = useThree();
   const [worldSnapshot, setWorldSnapshot] = useState<DioramaWorldState>(() =>
     evaluateDioramaWorld(0, 0)
@@ -343,6 +348,13 @@ export function DioramaScene3D() {
           )}
         </group>
       )}
+
+      {/* Unified Cobalt Harness Rig (Rails + Spool Anchor + Tether + APEX Nameplate + 4 Verbs) */}
+      <HarnessRigAsset
+        rigState={worldSnapshot.harnessRig}
+        drawerPos={worldSnapshot.drawer.position}
+        penPositionRef={penPositionRef}
+      />
 
       {/* Verify Gate Arch spanning lane right end */}
       {worldSnapshot.verifyGate.visible && (

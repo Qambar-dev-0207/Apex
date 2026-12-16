@@ -6,9 +6,9 @@
 export const REWIND_HEADLINE = "Scroll to rewind to the last clean file.";
 export const REWIND_SUBLINE =
   "Torn edits drop out of frame while shutil.copy2() brings SNAP 03 back to the desk.";
-export const REWIND_MARGIN_NOTE = "filesystem rollback only (no external API undo)";
+export const REWIND_MARGIN_NOTE = "system rollback only (no external API undo)";
 export const REWIND_SCOPE_LINE =
-  "Scope: restores tracked files via shutil.copy2(); external network/API calls are not snapshotted.";
+  "System rollback only: restores tracked files via shutil.copy2(); external network/API calls are not snapshotted.";
 
 export const REVERT_LINES = [
   "src/calc.py         [SyntaxError line 2 — VERIFY FAIL]",

@@ -37,6 +37,8 @@ export interface ShotSpec {
   subline: string;
   marginNote: string;
   meta: string;
+  /** Optional kicker printed cleanly above the shot headline */
+  kicker?: string;
 }
 
 export const INSTALL_COMMAND =
@@ -88,10 +90,11 @@ const RAW_SHOTS: RawShotDef[] = [
     },
     ease: "inOutCubic",
     semantic: "committed",
+    kicker: "A local-first harness for AI agents.",
     headline: "Checks its work. Undoes its mistakes.",
     subline:
-      "APEX plans a task as a graph, snapshots before edits, and restores clean files on failure.",
-    marginNote: "shot 01 — blank desk establishes stack",
+      "APEX is a harness for AI agents. It plans a task as a graph, snapshots before edits, and restores clean files on failure.",
+    marginNote: "shot 01 — unsupervised AI agent writes freely",
     meta: "LOCAL-FIRST PYTHON // 3.10+ // MIT",
   },
   {
@@ -127,6 +130,7 @@ const RAW_SHOTS: RawShotDef[] = [
     },
     ease: "inOutCubic",
     semantic: "planned",
+    kicker: "AGENTHARNESS // AUTONOMOUS TOOL LOOP",
     headline: "Every goal compiles into a dependency graph.",
     subline:
       "Five ordered nodes lock before a single byte on disk is touched.",

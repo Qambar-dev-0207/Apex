@@ -755,4 +755,62 @@ export function makeMattePaperMaterial(
   });
 }
 
+/** Pen-lettered "AI agent" callout tag pointing to the free-writing pen in Shots 01 & 02. */
+export function buildAgentPenTagTexture(): THREE.CanvasTexture {
+  const w = 256;
+  const h = 84;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = PAPER_CREAM;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = INK_BLACK;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+
+  // Corner ink accent bar
+  ctx.fillStyle = INK_BLACK;
+  ctx.fillRect(14, 16, 8, h - 32);
+
+  ctx.fillStyle = INK_BLACK;
+  ctx.font = '700 34px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("AI agent", w / 2 + 4, h / 2 + 2);
+  return makeCrispTex(canvas);
+}
+
+/** Cobalt rig nameplate ("APEX") or rig tag ("harness") / verb tag ("plan", "snapshot", "verify", "restore"). */
+export function buildCobaltHarnessTagTexture(
+  label: string,
+  variant: "plate" | "tag" | "verb" = "tag"
+): THREE.CanvasTexture {
+  const w = variant === "plate" ? 280 : variant === "verb" ? 220 : 256;
+  const h = variant === "verb" ? 72 : 84;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = variant === "plate" ? COBALT_INK : COBALT_WASH;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = COBALT_INK;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+
+  ctx.fillStyle = variant === "plate" ? PAPER_CREAM : COBALT_INK;
+  ctx.font =
+    variant === "plate"
+      ? '700 40px "IBM Plex Mono", ui-monospace, monospace'
+      : variant === "verb"
+        ? '700 32px "IBM Plex Mono", ui-monospace, monospace'
+        : '700 34px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, w / 2, h / 2 + 2);
+  return makeCrispTex(canvas);
+}
+
 export { GATE_DATA };
